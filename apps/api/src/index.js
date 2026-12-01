@@ -19,15 +19,30 @@ import { MenuMatcher } from './menuMatcher.js';
 import { LLMClient } from './llm.js';
 import { MultiAccountGroqProvider, HybridLLMOrchestrator } from './services/llmPool.js';
 import { BotHandler } from './bot.js';
-import { TemplateStore } from './templates.js';
+import { formatRupiah, TemplateStore } from './templates.js';
 import { StateStore } from './state.js';
 import { normalize } from './normalize.js';
 import { MessageLogger } from './logger.js';
+import {
+  applyStatusUpdate,
+  buildTrackingUrl,
+  dispatchWhatsAppNotification,
+  ensureTrackingToken,
+  formatTrackLinkSection,
+  generateTrackingToken,
+  getPublicTrackingRecord,
+  getStatusHistory,
+  registerTrackingNamespace,
+} from './services/tracking.js';
+
+const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(s => s.trim()).filter(Boolean);
+const defaultPublicWebUrl = corsOrigins.find(o => !o.includes('admin.')) || corsOrigins[0] || 'http://localhost:5173';
 
 const env = {
   port: Number(process.env.PORT || 3001), dbPath: process.env.CUSTOMER_MODULE_DB_PATH || './data/customer-module.sqlite',
   jwtSecret: process.env.JWT_SECRET || 'development-only-change-me', email: process.env.ADMIN_EMAIL || 'admin@sambaljoelid.local',
-  password: process.env.ADMIN_PASSWORD || 'change-this-before-production', origins: (process.env.CORS_ORIGINS || 'http://localhost:5173').split(','),
+  password: process.env.ADMIN_PASSWORD || 'change-this-before-production', origins: corsOrigins,
+  publicWebUrl: (process.env.PUBLIC_WEB_URL || defaultPublicWebUrl).trim().replace(/\/+$/, ''),
   wahaBaseUrl: process.env.WAHA_BASE_URL || 'http://127.0.0.1:3000',
   wahaApiKey: process.env.WAHA_API_KEY || 'development-waha-key',
   wahaWebhookSecret: process.env.WAHA_WEBHOOK_SECRET || 'development-webhook-secret',
@@ -69,10 +84,11 @@ const waha = new WAHAClient(env.wahaBaseUrl, env.wahaApiKey, env.wahaSession);
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: env.origins, methods: ['GET', 'POST'] } });
-const bridge = new OrderComplaintBridge(db, waha, io);
+const trackNs = registerTrackingNamespace(io, db);
+const templates = new TemplateStore(db);
+const bridge = new OrderComplaintBridge(db, waha, io, { publicWebUrl: env.publicWebUrl, templates });
 const catalog = new CatalogService({ url: env.catalogUrl, ttlMs: env.catalogTtlMs, db, maxDrop: Number(process.env.MENU_SYNC_MAX_DROP || 0.5) });
 const menuMatcher = new MenuMatcher({ getMenus: () => catalog.getMenus() });
-const templates = new TemplateStore(db);
 const stateStore = new StateStore(db);
 const localLlm = new LLMClient({
   baseUrl: env.aiBaseUrl,
@@ -124,6 +140,13 @@ app.set('trust proxy', 1);
 app.use(helmet()); app.use(cors({ origin: env.origins }));
 app.use(express.json({ limit: '32kb', verify: (req, _res, buffer) => { req.rawBody = buffer; } }));
 const publicLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+const trackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'RATE_LIMITED', message: 'Terlalu banyak permintaan pelacakan. Silakan coba lagi beberapa saat lagi.' },
+});
 const api = express.Router(); app.use('/api/v1', api);
 const phone = z.string().trim().regex(/^\+?[0-9]{8,16}$/, 'Nomor WhatsApp tidak valid');
 const orderInput = z.object({ customerName: z.string().trim().min(2).max(100), customerPhone: phone, branchId: z.string().min(1), notes: z.string().trim().max(500).optional(), items: z.array(z.object({ menuId: z.string().min(1), quantity: z.number().int().min(1).max(99) })).min(1).max(20) });
@@ -222,6 +245,21 @@ api.get('/public/branches', (_, res) => res.json(rows('SELECT id,name,address,is
 api.get('/public/info', (_, res) => {
   const settings = Object.fromEntries(rows('SELECT key, value FROM business_settings').map(row => [row.key, row.value]));
   res.json(settings);
+});
+api.get('/public/track/:reference', trackLimiter, (req, res) => {
+  const result = getPublicTrackingRecord(db, req.params.reference, {
+    token: req.query.t,
+    phoneLast4: req.query.phoneLast4,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({
+      error: result.error,
+      message: result.message,
+      type: result.type,
+      referenceNumber: result.referenceNumber,
+    });
+  }
+  res.json(result.payload);
 });
 
 // ── Admin: menu, cabang, alias, jam/lokasi, template ─────────────────────────
@@ -462,7 +500,7 @@ api.delete('/admin/failed-messages/:id', auth, (req, res) => {
 });
 
 const learningInput = z.object({
-  intent: z.enum(['pesan', 'keluhan', 'tanya_menu', 'tanya_jam', 'tanya_lokasi', 'bicara_admin', 'batal', 'lainnya']),
+  intent: z.enum(['pesan', 'keluhan', 'tanya_menu', 'tanya_jam', 'tanya_lokasi', 'bicara_admin', 'batal', 'cek_status', 'lainnya']),
   items: z.array(z.object({ menuId: z.string().min(1), qty: z.number().int().min(1).max(99) })).max(10).default([]),
 });
 
@@ -519,33 +557,134 @@ api.post('/public/orders', publicLimiter, validate(orderInput), (req, res) => {
     const menus = unique.map(i => ({ ...i, menu: db.prepare('SELECT id,name,price,stock FROM menus WHERE id=? AND active=1 AND stock>0').get(i.menuId) }));
     if (menus.some(i => !i.menu)) throw new Error('MENU_NOT_FOUND');
     if (menus.some(i => i.quantity > i.menu.stock)) throw new Error('INSUFFICIENT_STOCK');
-    const total = menus.reduce((sum, i) => sum + i.menu.price * i.quantity, 0); const reference = ref('ORD');
-    const result = db.prepare('INSERT INTO customer_orders(reference_number,customer_name,customer_phone,branch_id,notes,total_amount,status) VALUES (?,?,?,?,?,?,?)').run(reference, input.customerName, input.customerPhone, input.branchId, input.notes || null, total, 'NEW');
+    const total = menus.reduce((sum, i) => sum + i.menu.price * i.quantity, 0);
+    const reference = ref('ORD');
+    const trackingToken = generateTrackingToken();
+    const result = db.prepare(
+      'INSERT INTO customer_orders(reference_number,customer_name,customer_phone,branch_id,notes,total_amount,status,source,tracking_token) VALUES (?,?,?,?,?,?,?,?,?)'
+    ).run(reference, input.customerName, input.customerPhone, input.branchId, input.notes || null, total, 'NEW', 'WEB', trackingToken);
+    const orderId = result.lastInsertRowid;
     const add = db.prepare('INSERT INTO customer_order_items(order_id,menu_id,menu_name_snapshot,unit_price_snapshot,quantity,subtotal) VALUES (?,?,?,?,?,?)');
-    menus.forEach(i => add.run(result.lastInsertRowid, i.menu.id, i.menu.name, i.menu.price, i.quantity, i.menu.price * i.quantity));
-    return { id: result.lastInsertRowid, referenceNumber: reference, totalAmount: total };
+    menus.forEach(i => add.run(orderId, i.menu.id, i.menu.name, i.menu.price, i.quantity, i.menu.price * i.quantity));
+    db.prepare("INSERT INTO order_status_history(order_id, status, note, actor, created_at) VALUES (?, 'NEW', NULL, 'CUSTOMER', CURRENT_TIMESTAMP)").run(orderId);
+    const trackingUrl = buildTrackingUrl(env.publicWebUrl, reference, trackingToken);
+    return {
+      order: { id: orderId, referenceNumber: reference, totalAmount: total, trackingToken, trackingUrl },
+      branchName: branch.name,
+    };
   });
   try {
-    const order = create(req.body);
-    io.to('admins').emit('order:new', order);
+    const { order, branchName } = create(req.body);
+    io.to('admins').emit('order:new', { id: order.id, referenceNumber: order.referenceNumber, totalAmount: order.totalAmount, source: 'WEB' });
     res.status(201).json(order);
+
+    const notifyText = templates.render('notif_web_order_baru', {
+      nama: req.body.customerName,
+      referensi: order.referenceNumber,
+      cabang: branchName,
+      total: formatRupiah(order.totalAmount).replace(/^Rp/, 'Rp '),
+      lacak_url: order.trackingUrl,
+      lacak_section: formatTrackLinkSection(order.trackingUrl),
+    });
+    dispatchWhatsAppNotification({
+      db,
+      waha,
+      io,
+      customerPhone: req.body.customerPhone,
+      customerName: req.body.customerName,
+      text: notifyText,
+      timeoutMs: 5000,
+    }).catch((err) => console.error('[Web Order WA Notify Error]', err.message));
   } catch (e) {
     const message = e.message === 'BRANCH_CLOSED' ? `Cabang ${e.branchName || ''} saat ini sedang tutup. Silakan pilih cabang lain yang buka.` : 'Pesanan tidak dapat diproses.';
     res.status(422).json({ error: e.message, message });
   }
 });
 api.post('/public/complaints', publicLimiter, validate(complaintInput), (req, res) => {
-  try { if (req.body.branchId && !db.prepare('SELECT 1 FROM branches WHERE id=? AND active=1').get(req.body.branchId)) throw new Error('BRANCH_NOT_FOUND'); const reference = ref('CMP'); const result = db.prepare('INSERT INTO customer_complaints(reference_number,customer_name,customer_phone,branch_id,category,description,status) VALUES (?,?,?,?,?,?,?)').run(reference, req.body.customerName, req.body.customerPhone, req.body.branchId || null, req.body.category || null, req.body.description, 'NEW'); const complaint = { id: result.lastInsertRowid, referenceNumber: reference }; io.to('admins').emit('complaint:new', complaint); res.status(201).json(complaint); } catch (e) { res.status(422).json({ error: e.message, message: 'Keluhan tidak dapat diproses.' }); }
+  const create = db.transaction((input) => {
+    if (input.branchId && !db.prepare('SELECT 1 FROM branches WHERE id=? AND active=1').get(input.branchId)) {
+      throw new Error('BRANCH_NOT_FOUND');
+    }
+    const reference = ref('CMP');
+    const trackingToken = generateTrackingToken();
+    const result = db.prepare(
+      'INSERT INTO customer_complaints(reference_number,customer_name,customer_phone,branch_id,category,description,status,source,tracking_token) VALUES (?,?,?,?,?,?,?,?,?)'
+    ).run(reference, input.customerName, input.customerPhone, input.branchId || null, input.category || null, input.description, 'NEW', 'WEB', trackingToken);
+    const complaintId = result.lastInsertRowid;
+    db.prepare("INSERT INTO complaint_status_history(complaint_id, status, note, actor, created_at) VALUES (?, 'NEW', NULL, 'CUSTOMER', CURRENT_TIMESTAMP)").run(complaintId);
+    const trackingUrl = buildTrackingUrl(env.publicWebUrl, reference, trackingToken);
+    return { id: complaintId, referenceNumber: reference, trackingToken, trackingUrl };
+  });
+  try {
+    const complaint = create(req.body);
+    io.to('admins').emit('complaint:new', { id: complaint.id, referenceNumber: complaint.referenceNumber, source: 'WEB' });
+    res.status(201).json(complaint);
+  } catch (e) {
+    res.status(422).json({ error: e.message, message: 'Keluhan tidak dapat diproses.' });
+  }
 });
 function listRoute(table) { return (req, res) => { const { q = '', status = '', branchId = '', page = '1' } = req.query; const offset = (Math.max(1, Number(page)) - 1) * 20; const where = [`(reference_number LIKE @q OR customer_name LIKE @q)`]; const params = { q: `%${q}%`, limit: 20, offset }; if (status) { where.push('status=@status'); params.status = status; } if (branchId) { where.push('branch_id=@branchId'); params.branchId = branchId; } const clause = where.join(' AND '); const data = rows(`SELECT t.*, b.name AS branch_name FROM ${table} t LEFT JOIN branches b ON b.id=t.branch_id WHERE ${clause} ORDER BY t.created_at DESC LIMIT @limit OFFSET @offset`, params); const total = db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${clause}`).get(params).count; res.json({ data, total, page: Number(page) }); }; }
 api.get('/admin/orders', auth, listRoute('customer_orders'));
-api.get('/admin/orders/:id', auth, (req,res) => { const order = db.prepare("SELECT o.*, COALESCE(o.whatsapp_conversation_id, c.id) AS conversation_id FROM customer_orders o LEFT JOIN whatsapp_conversations c ON o.source='WHATSAPP' AND c.phone=o.customer_phone WHERE o.id=?").get(req.params.id); if (!order) return res.sendStatus(404); order.items = rows('SELECT * FROM customer_order_items WHERE order_id=?', order.id); res.json(order); });
-api.patch('/admin/orders/:id/status', auth, validate(z.object({ status: z.enum(['NEW','CONFIRMED','PROCESSING','COMPLETED','CANCELLED']) })), (req,res) => updateStatus('customer_orders', orderTransitions, 'order:updated', req,res));
+api.get('/admin/orders/:id', auth, (req, res) => {
+  const order = db.prepare("SELECT o.*, b.name AS branch_name, b.address AS branch_address, COALESCE(o.whatsapp_conversation_id, c.id) AS conversation_id FROM customer_orders o LEFT JOIN branches b ON b.id=o.branch_id LEFT JOIN whatsapp_conversations c ON o.source='WHATSAPP' AND c.phone=o.customer_phone WHERE o.id=?").get(req.params.id);
+  if (!order) return res.sendStatus(404);
+  const token = ensureTrackingToken(db, 'customer_orders', order.id, order.tracking_token);
+  order.tracking_token = token;
+  order.items = rows('SELECT * FROM customer_order_items WHERE order_id=?', order.id);
+  order.history = getStatusHistory(db, 'order', order);
+  order.allowedTransitions = orderTransitions[order.status] || [];
+  order.trackingUrl = buildTrackingUrl(env.publicWebUrl, order.reference_number, token);
+  res.json(order);
+});
+const orderStatusInput = z.object({
+  status: z.enum(['NEW', 'CONFIRMED', 'PROCESSING', 'COMPLETED', 'CANCELLED']),
+  note: z.string().trim().max(500).optional().nullable(),
+  notifyCustomer: z.boolean().optional().default(true),
+});
+api.patch('/admin/orders/:id/status', auth, validate(orderStatusInput), (req, res) => updateStatus('order', 'customer_orders', orderTransitions, 'order:updated', req, res));
 api.get('/admin/complaints', auth, listRoute('customer_complaints'));
-api.get('/admin/complaints/:id', auth, (req,res) => { const item = db.prepare("SELECT x.*, COALESCE(x.whatsapp_conversation_id, c.id) AS conversation_id FROM customer_complaints x LEFT JOIN whatsapp_conversations c ON x.source='WHATSAPP' AND c.phone=x.customer_phone WHERE x.id=?").get(req.params.id); item ? res.json(item) : res.sendStatus(404); });
-api.patch('/admin/complaints/:id/status', auth, validate(z.object({ status: z.enum(['NEW','IN_REVIEW','IN_PROGRESS','RESOLVED','CLOSED']) })), (req,res) => updateStatus('customer_complaints', complaintTransitions, 'complaint:updated', req,res));
+api.get('/admin/complaints/:id', auth, (req, res) => {
+  const item = db.prepare("SELECT x.*, b.name AS branch_name, b.address AS branch_address, COALESCE(x.whatsapp_conversation_id, c.id) AS conversation_id FROM customer_complaints x LEFT JOIN branches b ON b.id=x.branch_id LEFT JOIN whatsapp_conversations c ON x.source='WHATSAPP' AND c.phone=x.customer_phone WHERE x.id=?").get(req.params.id);
+  if (!item) return res.sendStatus(404);
+  const token = ensureTrackingToken(db, 'customer_complaints', item.id, item.tracking_token);
+  item.tracking_token = token;
+  item.history = getStatusHistory(db, 'complaint', item);
+  item.allowedTransitions = complaintTransitions[item.status] || [];
+  item.trackingUrl = buildTrackingUrl(env.publicWebUrl, item.reference_number, token);
+  res.json(item);
+});
+const complaintStatusInput = z.object({
+  status: z.enum(['NEW', 'IN_REVIEW', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']),
+  note: z.string().trim().max(500).optional().nullable(),
+  notifyCustomer: z.boolean().optional().default(true),
+});
+api.patch('/admin/complaints/:id/status', auth, validate(complaintStatusInput), (req, res) => updateStatus('complaint', 'customer_complaints', complaintTransitions, 'complaint:updated', req, res));
 api.patch('/admin/complaints/:id/notes', auth, validate(z.object({ adminNotes: z.string().trim().max(2000).nullable() })), (req,res) => { const result = db.prepare("UPDATE customer_complaints SET admin_notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(req.body.adminNotes, req.params.id); if (!result.changes) return res.sendStatus(404); io.to('admins').emit('complaint:updated', { id: Number(req.params.id) }); res.sendStatus(204); });
-function updateStatus(table, _transitions, event, req, res) { const item = db.prepare(`SELECT id,status FROM ${table} WHERE id=?`).get(req.params.id); if (!item) return res.sendStatus(404); db.prepare(`UPDATE ${table} SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).run(req.body.status, item.id); io.to('admins').emit(event, { id: item.id, status: req.body.status }); res.sendStatus(204); }
+async function updateStatus(kind, table, transitions, event, req, res) {
+  try {
+    const result = await applyStatusUpdate({
+      db,
+      waha,
+      io,
+      trackNs,
+      templates,
+      publicWebUrl: env.publicWebUrl,
+      kind,
+      table,
+      transitions,
+      event,
+      id: req.params.id,
+      status: req.body.status,
+      note: req.body.note,
+      notifyCustomer: req.body.notifyCustomer,
+    });
+    if (!result.body) return res.sendStatus(result.httpStatus);
+    res.status(result.httpStatus).json(result.body);
+  } catch (error) {
+    console.error('[Status Update Error]', error);
+    res.status(500).json({ error: 'STATUS_UPDATE_FAILED', message: 'Gagal memperbarui status.' });
+  }
+}
 
 // WhatsApp Webhook
 const messagePipeline = new IncomingPipeline({
@@ -597,7 +736,7 @@ const messagePipeline = new IncomingPipeline({
     if (result?.reply) await sendStored(conversationId, chatId, result.reply);
   },
   onUnsupported: async ({ phone, chatId, messageId, raw }) => {
-    const conversationId = upsertConversation(phone, chatId);
+    const { id: conversationId } = upsertConversation(phone, chatId);
     const content = raw || '[media]';
     saveInbound(conversationId, messageId, content);
     messageLogger.log({ conversationId, phone, raw: content, norm: normalize(raw), layer: 'fallback', result: 'handoff' });

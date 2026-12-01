@@ -28,7 +28,7 @@ const ORDER_MENUS = [
   { id: 'ayam-bakar', name: 'Ayam Bakar', price: 20000, stock: 20, active: true, aliases: [], description: '' },
 ];
 
-function setup(t, { menus = MENUS, llm } = {}) {
+function setup(t, { menus = MENUS, llm, publicWebUrl = 'https://sambaljoelid.com' } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sambal-joelid-bot-'));
   const db = openDatabase(path.join(directory, 'test.sqlite'));
   t.after(() => { db.close(); fs.rmSync(directory, { recursive: true, force: true }); });
@@ -48,7 +48,12 @@ function setup(t, { menus = MENUS, llm } = {}) {
   const matcher = new MenuMatcher({ getMenus: async () => menus });
   const templates = new TemplateStore(db);
   const state = new StateStore(db);
-  const bridge = new OrderComplaintBridge(db, { sendMessage: async () => {} }, { to: () => ({ emit: () => {} }) });
+  const bridge = new OrderComplaintBridge(
+    db,
+    { sendMessage: async () => {} },
+    { to: () => ({ emit: () => {} }) },
+    { publicWebUrl, templates }
+  );
   const fakeLLM = llm || { extract: async () => { throw Object.assign(new Error('LLM tidak boleh dipanggil'), { code: 'TEST' }); } };
 
   const bot = new BotHandler({ db, catalog, matcher, llm: fakeLLM, bridge, templates, state, logger: { error: () => {}, warn: () => {} } });
@@ -402,4 +407,100 @@ test('bot: memahami berbagai variasi pilihan cabang (ID custom, tanda hubung, ka
   const switched = await bot.handle({ conversationId, phone: '628111', raw: 'GANTI CABANG JAKARTA SELATAN' });
   assert.match(switched.reply, /nama Bapak\/Ibu/i);
   assert.equal(state.get(conversationId).draft.branchId, 'cabang-selatan');
+});
+
+test('bot: cek status via opsi 4, kode referensi, "cek", dan proteksi kepemilikan nomor', async (t) => {
+  const { db, bot, state, conversationId, bridge } = setup(t);
+
+  // Sapaan menampilkan opsi 4
+  const greeting = await bot.handle({ conversationId, phone: '628111', raw: 'halo' });
+  assert.match(greeting.reply, /\*4\* — Cek Status Pesanan \/ Keluhan/);
+
+  // Pilih opsi 4 saat belum punya pesanan -> masuk CEK_STATUS & minta referensi / cek
+  const opt4 = await bot.handle({ conversationId, phone: '628111', raw: '4' });
+  assert.equal(opt4.intent, 'cek_status');
+  assert.equal(state.get(conversationId).botState, 'CEK_STATUS');
+  assert.match(opt4.reply, /kode referensi/i);
+
+  // Ketik "cek" saat tidak punya pesanan -> reset ke IDLE dan kabari tidak ditemukan
+  const emptyCheck = await bot.handle({ conversationId, phone: '628111', raw: 'cek' });
+  assert.equal(state.get(conversationId).botState, 'IDLE');
+  assert.match(emptyCheck.reply, /tidak ditemukan/i);
+
+  // Buat pesanan milik 628111 dan pesanan milik pelanggan lain (628999)
+  const myOrder = bridge.createOrderFromConfirmation(conversationId, 'Budi', '628111', 'pusat', [{ menuId: 'nasi-gudeg', quantity: 2 }], '');
+  db.prepare("UPDATE customer_orders SET status = 'PROCESSING', status_note = 'Sedang dimasak di dapur' WHERE id = ?").run(myOrder.id);
+
+  const otherConvId = Number(db.prepare("INSERT INTO whatsapp_conversations(phone, chat_id) VALUES ('628999','628999@c.us')").run().lastInsertRowid);
+  const otherOrder = bridge.createOrderFromConfirmation(otherConvId, 'Siti', '628999', 'pusat', [{ menuId: 'nasi-gudeg', quantity: 1 }], '');
+
+  // Pelanggan lain mencoba cek order milik Budi lewat WhatsApp -> ditolak
+  const foreignCheck = await bot.handle({ conversationId: otherConvId, phone: '628999', raw: myOrder.reference });
+  assert.match(foreignCheck.reply, /tidak ditemukan/i);
+
+  // Budi kirim kode referensi (meski lowercase atau ada teks tambahan) -> tampil status, catatan, dan link lacak
+  const byRef = await bot.handle({ conversationId, phone: '628111', raw: `cek ${myOrder.reference.toLowerCase()}` });
+  assert.equal(byRef.intent, 'cek_status');
+  assert.match(byRef.reply, new RegExp(myOrder.reference));
+  assert.match(byRef.reply, /Diproses/);
+  assert.match(byRef.reply, /Sedang dimasak di dapur/);
+  assert.match(byRef.reply, /https:\/\/sambaljoelid\.com\/lacak\//);
+
+  // Budi ketik "cek status" langsung -> ambil pesanan/keluhan terbarunya otomatis
+  const byPhrase = await bot.handle({ conversationId, phone: '628111', raw: 'cek status pesanan' });
+  assert.match(byPhrase.reply, new RegExp(myOrder.reference));
+
+  // Buat keluhan milik Budi (dibuat setelah order -> lebih baru, atau cek dengan CMP-...)
+  const myCmp = bridge.createComplaint(conversationId, 'Budi', '628111', 'pusat', 'PESANAN', 'Kurang kerupuk');
+  db.prepare("UPDATE customer_complaints SET status = 'IN_REVIEW', status_note = 'Sedang diperiksa manajer' WHERE id = ?").run(myCmp.id);
+
+  const cmpByRef = await bot.handle({ conversationId, phone: '628111', raw: myCmp.reference });
+  assert.match(cmpByRef.reply, new RegExp(myCmp.reference));
+  assert.match(cmpByRef.reply, /Ditinjau/);
+  assert.match(cmpByRef.reply, /Sedang diperiksa manajer/);
+  assert.match(cmpByRef.reply, /https:\/\/sambaljoelid\.com\/lacak\//);
+
+  // Pastikan otherOrder milik 628999 bisa dicek dari 628999 dengan opsi 4 -> cek
+  await bot.handle({ conversationId: otherConvId, phone: '628999', raw: '4' });
+  const otherByCek = await bot.handle({ conversationId: otherConvId, phone: '628999', raw: 'cek' });
+  assert.match(otherByCek.reply, new RegExp(otherOrder.reference));
+});
+
+test('bot: konfirmasi pesanan dan keluhan menyertakan tautan pelacakan real-time', async (t) => {
+  const { bot, conversationId } = setup(t);
+
+  await bot.handle({ conversationId, phone: '628111', raw: 'gdg 1' });
+  await bot.handle({ conversationId, phone: '628111', raw: 'pusat' });
+  await bot.handle({ conversationId, phone: '628111', raw: 'Andi' });
+  const confirmed = await bot.handle({ conversationId, phone: '628111', raw: 'ya' });
+  assert.match(confirmed.reply, /https:\/\/sambaljoelid\.com\/lacak\/ORD-/);
+
+  await bot.handle({ conversationId, phone: '628111', raw: '2' });
+  await bot.handle({ conversationId, phone: '628111', raw: 'Sambalnya terlalu asin' });
+  await bot.handle({ conversationId, phone: '628111', raw: 'Andi' });
+  const cmpConfirmed = await bot.handle({ conversationId, phone: '628111', raw: 'ya' });
+  assert.match(cmpConfirmed.reply, /https:\/\/sambaljoelid\.com\/lacak\/CMP-/);
+});
+
+test('bot: intent cek_status dari LLM mengembalikan status pesanan terakhir', async (t) => {
+  const { db, bot, conversationId, bridge } = setup(t, {
+    llm: {
+      healthy: true,
+      extract: async () => ({
+        ok: true,
+        needsClarification: false,
+        data: { intent: 'cek_status', items: [], keluhan: null },
+      }),
+    },
+  });
+
+  const order = bridge.createOrderFromConfirmation(conversationId, 'Budi', '628111', 'pusat', [{ menuId: 'nasi-gudeg', quantity: 1 }], '');
+  db.prepare("UPDATE customer_orders SET status = 'CONFIRMED' WHERE id = ?").run(order.id);
+
+  // Masuk dulu ke state selain IDLE supaya tidak langsung dijawab sapaan saat chat awal
+  await bot.handle({ conversationId, phone: '628111', raw: '1' });
+  const result = await bot.handle({ conversationId, phone: '628111', raw: 'min orderanku udah beres belom ya' });
+  assert.equal(result.intent, 'cek_status');
+  assert.match(result.reply, new RegExp(order.reference));
+  assert.match(result.reply, /Dikonfirmasi/);
 });

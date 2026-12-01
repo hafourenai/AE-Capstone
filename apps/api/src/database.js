@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalize } from './normalize.js';
@@ -50,9 +51,81 @@ export function openDatabase(filename) {
   if (!orderColumns.some(col => col.name === 'whatsapp_conversation_id')) {
     db.exec('ALTER TABLE customer_orders ADD COLUMN whatsapp_conversation_id INTEGER REFERENCES whatsapp_conversations(id)');
   }
+  if (!orderColumns.some(col => col.name === 'tracking_token')) {
+    db.exec('ALTER TABLE customer_orders ADD COLUMN tracking_token TEXT');
+  }
+  if (!orderColumns.some(col => col.name === 'status_note')) {
+    db.exec('ALTER TABLE customer_orders ADD COLUMN status_note TEXT');
+  }
   if (!complaintColumns.some(col => col.name === 'whatsapp_conversation_id')) {
     db.exec('ALTER TABLE customer_complaints ADD COLUMN whatsapp_conversation_id INTEGER REFERENCES whatsapp_conversations(id)');
   }
+  if (!complaintColumns.some(col => col.name === 'tracking_token')) {
+    db.exec('ALTER TABLE customer_complaints ADD COLUMN tracking_token TEXT');
+  }
+  if (!complaintColumns.some(col => col.name === 'status_note')) {
+    db.exec('ALTER TABLE customer_complaints ADD COLUMN status_note TEXT');
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_tracking_token ON customer_orders(tracking_token) WHERE tracking_token IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_complaints_tracking_token ON customer_complaints(tracking_token) WHERE tracking_token IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS order_status_history (
+      id INTEGER PRIMARY KEY,
+      order_id INTEGER NOT NULL REFERENCES customer_orders(id) ON DELETE CASCADE,
+      status TEXT NOT NULL,
+      note TEXT,
+      actor TEXT NOT NULL DEFAULT 'SYSTEM',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_status_history(order_id, created_at ASC, id ASC);
+    CREATE TABLE IF NOT EXISTS complaint_status_history (
+      id INTEGER PRIMARY KEY,
+      complaint_id INTEGER NOT NULL REFERENCES customer_complaints(id) ON DELETE CASCADE,
+      status TEXT NOT NULL,
+      note TEXT,
+      actor TEXT NOT NULL DEFAULT 'SYSTEM',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_complaint_history_complaint ON complaint_status_history(complaint_id, created_at ASC, id ASC);
+  `);
+
+  // Backfill token pelacakan & riwayat status baseline untuk data lama secara idempoten.
+  const backfillTracking = db.transaction(() => {
+    const ordersMissingToken = db.prepare("SELECT id FROM customer_orders WHERE tracking_token IS NULL OR tracking_token = ''").all();
+    const setOrderToken = db.prepare('UPDATE customer_orders SET tracking_token = ? WHERE id = ?');
+    for (const row of ordersMissingToken) {
+      setOrderToken.run(crypto.randomBytes(12).toString('hex'), row.id);
+    }
+
+    const complaintsMissingToken = db.prepare("SELECT id FROM customer_complaints WHERE tracking_token IS NULL OR tracking_token = ''").all();
+    const setComplaintToken = db.prepare('UPDATE customer_complaints SET tracking_token = ? WHERE id = ?');
+    for (const row of complaintsMissingToken) {
+      setComplaintToken.run(crypto.randomBytes(12).toString('hex'), row.id);
+    }
+
+    const ordersMissingHistory = db.prepare(
+      'SELECT id, status, status_note, created_at, updated_at FROM customer_orders o WHERE NOT EXISTS (SELECT 1 FROM order_status_history h WHERE h.order_id = o.id)'
+    ).all();
+    const insertOrderHist = db.prepare('INSERT INTO order_status_history(order_id, status, note, actor, created_at) VALUES (?, ?, ?, ?, ?)');
+    for (const o of ordersMissingHistory) {
+      insertOrderHist.run(o.id, 'NEW', o.status === 'NEW' ? (o.status_note || null) : null, 'SYSTEM', o.created_at);
+      if (o.status !== 'NEW') {
+        insertOrderHist.run(o.id, o.status, o.status_note || null, 'SYSTEM', o.updated_at || o.created_at);
+      }
+    }
+
+    const complaintsMissingHistory = db.prepare(
+      'SELECT id, status, status_note, created_at, updated_at FROM customer_complaints c WHERE NOT EXISTS (SELECT 1 FROM complaint_status_history h WHERE h.complaint_id = c.id)'
+    ).all();
+    const insertComplaintHist = db.prepare('INSERT INTO complaint_status_history(complaint_id, status, note, actor, created_at) VALUES (?, ?, ?, ?, ?)');
+    for (const c of complaintsMissingHistory) {
+      insertComplaintHist.run(c.id, 'NEW', c.status === 'NEW' ? (c.status_note || null) : null, 'SYSTEM', c.created_at);
+      if (c.status !== 'NEW') {
+        insertComplaintHist.run(c.id, c.status, c.status_note || null, 'SYSTEM', c.updated_at || c.created_at);
+      }
+    }
+  });
+  backfillTracking();
 
   // Tabel WhatsApp
   db.exec(`

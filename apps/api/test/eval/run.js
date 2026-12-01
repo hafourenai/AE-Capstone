@@ -27,6 +27,7 @@ const RULE_INTENTS = {
   admin: 'bicara_admin',
   batal: 'batal',
   setuju: 'konfirmasi',
+  cek_status: 'cek_status',
 };
 
 export function loadFixtures() {

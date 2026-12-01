@@ -1,10 +1,78 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
-import { Archive, ArrowUpDown, BrainCircuit, Check, Edit2, Headphones, LayoutDashboard, LogOut, MapPin, MessageCircle, Minus, Plus, PlusCircle, Power, RotateCcw, Search, Send, Settings, ShoppingCart, Store, Trash2, Utensils, Wifi, X } from 'lucide-react';
+import { Archive, ArrowUpDown, BrainCircuit, Check, CheckCircle2, Clock, Copy, Edit2, ExternalLink, Headphones, LayoutDashboard, LogOut, MapPin, MessageCircle, Minus, Package, Phone, Plus, PlusCircle, Power, RefreshCw, RotateCcw, Search, Send, Settings, ShieldCheck, ShoppingCart, Store, Trash2, Utensils, Wifi, X, XCircle } from 'lucide-react';
 import './style.css';
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1';
+const ORDER_STEPS = [
+  { key: 'NEW', label: 'Diterima', desc: 'Pesanan masuk & tercatat' },
+  { key: 'CONFIRMED', label: 'Dikonfirmasi', desc: 'Cabang mengonfirmasi pesanan' },
+  { key: 'PROCESSING', label: 'Diproses', desc: 'Sedang disiapkan di dapur' },
+  { key: 'COMPLETED', label: 'Selesai', desc: 'Pesanan siap / telah selesai' },
+];
+const COMPLAINT_STEPS = [
+  { key: 'NEW', label: 'Diterima', desc: 'Keluhan telah masuk' },
+  { key: 'IN_REVIEW', label: 'Ditinjau', desc: 'Tim sedang memeriksa laporan' },
+  { key: 'IN_PROGRESS', label: 'Ditangani', desc: 'Sedang ditindaklanjuti' },
+  { key: 'RESOLVED', label: 'Terselesaikan', desc: 'Masalah telah diselesaikan' },
+  { key: 'CLOSED', label: 'Ditutup', desc: 'Laporan selesai & ditutup' },
+];
+const ORDER_TRANSITIONS = {
+  NEW: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['PROCESSING', 'CANCELLED'],
+  PROCESSING: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+const COMPLAINT_TRANSITIONS = {
+  NEW: ['IN_REVIEW'],
+  IN_REVIEW: ['IN_PROGRESS', 'CLOSED'],
+  IN_PROGRESS: ['RESOLVED', 'CLOSED'],
+  RESOLVED: ['CLOSED'],
+  CLOSED: [],
+};
+const ORDER_ACTION_LABELS = {
+  CONFIRMED: 'Konfirmasi Pesanan',
+  PROCESSING: 'Mulai Proses',
+  COMPLETED: 'Selesaikan Pesanan',
+  CANCELLED: 'Batalkan Pesanan',
+};
+const COMPLAINT_ACTION_LABELS = {
+  IN_REVIEW: 'Tinjau Keluhan',
+  IN_PROGRESS: 'Tangani Keluhan',
+  RESOLVED: 'Tandai Terselesaikan',
+  CLOSED: 'Tutup Keluhan',
+};
+const ADMIN_STATUS_LABELS = {
+  NEW: 'Baru', CONFIRMED: 'Dikonfirmasi', PROCESSING: 'Diproses',
+  COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan', IN_REVIEW: 'Ditinjau',
+  IN_PROGRESS: 'Ditangani', RESOLVED: 'Terselesaikan', CLOSED: 'Ditutup',
+  AI_ACTIVE: 'AI aktif', WAITING_ADMIN: 'Menunggu admin', ADMIN_ACTIVE: 'Admin aktif',
+};
+const COMPLAINT_CATEGORY_LABELS = {
+  KUALITAS_MAKANAN: 'Kualitas makanan',
+  PELAYANAN: 'Pelayanan',
+  KEBERSIHAN: 'Kebersihan',
+  PESANAN: 'Kesalahan pesanan',
+  LAINNYA: 'Lainnya',
+};
+
+function parseCustomerRoute() {
+  const path = window.location.pathname || '/';
+  const params = new URLSearchParams(window.location.search || '');
+  const token = params.get('t') || '';
+  const match = path.match(/^\/lacak(?:\/([^/]+))?\/?$/i);
+  if (match) {
+    let refCode = '';
+    if (match[1]) {
+      try { refCode = decodeURIComponent(match[1]); } catch { refCode = match[1]; }
+    }
+    return { mode: 'track', reference: refCode.toUpperCase(), token };
+  }
+  return { mode: 'home', reference: '', token: '' };
+}
+
 const currency = (v) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(v);
 const formatDateTime = (v) => {
   if (!v) return '';
@@ -24,14 +92,450 @@ const request = async (path, options = {}) => {
     const payload = await response.json().catch(() => ({}));
     const error = new Error(payload.message || payload.error || `Permintaan gagal (${response.status})`);
     error.status = response.status;
+    error.code = payload.error;
+    error.payload = payload;
     throw error;
   }
   return response.status === 204 ? null : response.json();
 };
 
+// ─────────────────────────── Track View ─────────────────────────────────────
+
+function TrackView({ initialReference = '', initialToken = '', onNavigateHome, onRouteSync }) {
+  const [refInput, setRefInput] = useState(initialReference);
+  const [phoneLast4Input, setPhoneLast4Input] = useState('');
+  const [activeAuth, setActiveAuth] = useState({
+    reference: initialReference,
+    token: initialToken,
+    phoneLast4: '',
+  });
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(Boolean(initialReference));
+  const [error, setError] = useState('');
+  const [needsPhoneVerify, setNeedsPhoneVerify] = useState(false);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const lastRouteKeyRef = useRef(null);
+
+  const fetchTracking = useCallback(async (reference, { token = '', phoneLast4 = '' } = {}, { pushHistory = false } = {}) => {
+    const cleanRef = String(reference || '').trim().toUpperCase();
+    if (!cleanRef) {
+      setError('Masukkan nomor referensi pesanan (ORD-...) atau keluhan (CMP-...).');
+      setData(null);
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    try {
+      const qs = new URLSearchParams();
+      if (token) qs.set('t', token);
+      if (phoneLast4) qs.set('phoneLast4', phoneLast4);
+      const queryStr = qs.toString();
+      const result = await request(`/public/track/${encodeURIComponent(cleanRef)}${queryStr ? `?${queryStr}` : ''}`);
+      setData(result);
+      setNeedsPhoneVerify(false);
+      setActiveAuth({ reference: result.referenceNumber, token, phoneLast4 });
+      setRefInput(result.referenceNumber);
+      if (pushHistory && onRouteSync) {
+        lastRouteKeyRef.current = `${result.referenceNumber}|${token}`;
+        onRouteSync(result.referenceNumber, token);
+      }
+    } catch (e) {
+      if (e.code === 'VERIFICATION_REQUIRED') {
+        setData(null);
+        setNeedsPhoneVerify(true);
+        setActiveAuth({ reference: cleanRef, token: '', phoneLast4: '' });
+        if (pushHistory && onRouteSync) {
+          lastRouteKeyRef.current = `${cleanRef}|`;
+          onRouteSync(cleanRef, '');
+        }
+      } else if (e.code === 'INVALID_VERIFICATION') {
+        setData(null);
+        setNeedsPhoneVerify(true);
+        setError(e.message);
+      } else {
+        setData(null);
+        setNeedsPhoneVerify(false);
+        setError(e.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [onRouteSync]);
+
+  useEffect(() => {
+    const routeKey = `${initialReference}|${initialToken}`;
+    if (lastRouteKeyRef.current === routeKey) return;
+    lastRouteKeyRef.current = routeKey;
+    setRefInput(initialReference);
+    if (initialReference) {
+      fetchTracking(initialReference, { token: initialToken }, { pushHistory: false });
+    } else {
+      setData(null);
+      setNeedsPhoneVerify(false);
+      setActiveAuth({ reference: '', token: '', phoneLast4: '' });
+      setPhoneLast4Input('');
+      setError('');
+      setLoading(false);
+    }
+  }, [initialReference, initialToken, fetchTracking]);
+
+  useEffect(() => {
+    if (!data?.referenceNumber) {
+      setLiveConnected(false);
+      return undefined;
+    }
+    const baseUrl = API.replace(/\/api\/v1\/?$/, '');
+    const socket = io(`${baseUrl}/track`, {
+      auth: {
+        reference: data.referenceNumber,
+        t: activeAuth.token || undefined,
+        phoneLast4: activeAuth.phoneLast4 || undefined,
+      },
+    });
+    socket.on('connect', () => setLiveConnected(true));
+    socket.on('disconnect', () => setLiveConnected(false));
+    socket.on('connect_error', () => setLiveConnected(false));
+    socket.on('track:updated', (payload) => {
+      if (payload?.referenceNumber === data.referenceNumber) {
+        setData(payload);
+      }
+    });
+    return () => {
+      socket.disconnect();
+      setLiveConnected(false);
+    };
+  }, [data?.referenceNumber, activeAuth.token, activeAuth.phoneLast4]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    const cleanRef = refInput.trim().toUpperCase();
+    const cleanLast4 = phoneLast4Input.replace(/\D/g, '').slice(0, 4);
+    const sameRefAsToken = cleanRef && activeAuth.token && cleanRef === activeAuth.reference;
+    fetchTracking(
+      cleanRef,
+      { token: sameRefAsToken && !cleanLast4 ? activeAuth.token : '', phoneLast4: cleanLast4 },
+      { pushHistory: true }
+    );
+  };
+
+  const copyReference = async () => {
+    if (!data?.referenceNumber) return;
+    try {
+      await navigator.clipboard.writeText(data.referenceNumber);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Abaikan jika browser membatasi akses clipboard
+    }
+  };
+
+  const steps = useMemo(() => {
+    if (!data) return [];
+    const historyMap = new Map();
+    for (const item of data.history || []) {
+      historyMap.set(item.status, item);
+    }
+    if (data.type === 'order') {
+      if (data.status === 'CANCELLED') {
+        const base = ORDER_STEPS.filter((s) => s.key === 'NEW' || historyMap.has(s.key));
+        return [
+          ...base.map((s) => ({
+            ...s,
+            done: true,
+            current: false,
+            timestamp: historyMap.get(s.key)?.createdAt || null,
+            note: historyMap.get(s.key)?.note || null,
+          })),
+          {
+            key: 'CANCELLED',
+            label: 'Dibatalkan',
+            desc: 'Pesanan dibatalkan',
+            done: true,
+            current: true,
+            cancelled: true,
+            timestamp: historyMap.get('CANCELLED')?.createdAt || data.updatedAt,
+            note: historyMap.get('CANCELLED')?.note || data.statusNote || null,
+          },
+        ];
+      }
+      const currentIdx = ORDER_STEPS.findIndex((s) => s.key === data.status);
+      return ORDER_STEPS.map((s, idx) => ({
+        ...s,
+        done: historyMap.has(s.key) || (currentIdx !== -1 && idx <= currentIdx),
+        current: s.key === data.status,
+        timestamp: historyMap.get(s.key)?.createdAt || null,
+        note: historyMap.get(s.key)?.note || null,
+      }));
+    }
+
+    if (data.status === 'CLOSED') {
+      const reachedSteps = COMPLAINT_STEPS.filter((s) => s.key === 'NEW' || s.key === 'CLOSED' || historyMap.has(s.key));
+      return reachedSteps.map((s) => ({
+        ...s,
+        done: true,
+        current: s.key === 'CLOSED',
+        timestamp: historyMap.get(s.key)?.createdAt || null,
+        note: historyMap.get(s.key)?.note || null,
+      }));
+    }
+    const currentIdx = COMPLAINT_STEPS.findIndex((s) => s.key === data.status);
+    return COMPLAINT_STEPS.map((s, idx) => ({
+      ...s,
+      done: historyMap.has(s.key) || (currentIdx !== -1 && idx <= currentIdx),
+      current: s.key === data.status,
+      timestamp: historyMap.get(s.key)?.createdAt || null,
+      note: historyMap.get(s.key)?.note || null,
+    }));
+  }, [data]);
+
+  const waContactHref = useMemo(() => {
+    const digits = String(data?.contact?.phone || '').replace(/\D/g, '');
+    if (!digits) return '';
+    const waDigits = digits.startsWith('0') ? `62${digits.slice(1)}` : digits.startsWith('62') ? digits : `62${digits}`;
+    const msg = encodeURIComponent(`Halo Sambal Joelid, saya ingin menanyakan status ${data.referenceNumber}`);
+    return `https://wa.me/${waDigits}?text=${msg}`;
+  }, [data]);
+
+  return (
+    <section className="customer-form-page track-page">
+      <button className="back" type="button" onClick={onNavigateHome}>← Kembali ke beranda</button>
+
+      <div className="customer-form-banner track-banner">
+        <div>
+          <p className="eyebrow">LACAK REAL-TIME</p>
+          <h1>Pantau status {data?.type === 'complaint' ? 'keluhan' : 'pesanan'}.</h1>
+          <p>Masukkan kode referensi (ORD- atau CMP-) dan 4 digit terakhir nomor WhatsApp untuk melihat progres terbaru.</p>
+        </div>
+        <img src="/logo_main.png" alt="Logo Sambal Joelid" />
+      </div>
+
+      <div className="customer-form-card track-card">
+        <form className="track-search-form" onSubmit={handleSearchSubmit}>
+          <div className="track-search-grid">
+            <div className="form-field">
+              <label htmlFor="t-ref">Nomor Referensi</label>
+              <input
+                id="t-ref"
+                value={refInput}
+                onChange={(e) => setRefInput(e.target.value.toUpperCase())}
+                placeholder="Contoh: ORD-20261201-ABCD1234"
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="t-last4">
+                4 Digit Terakhir WhatsApp {activeAuth.token && refInput.trim().toUpperCase() === activeAuth.reference ? '(Opsional via tautan)' : '*'}
+              </label>
+              <input
+                id="t-last4"
+                inputMode="numeric"
+                maxLength={4}
+                pattern="[0-9]{4}"
+                value={phoneLast4Input}
+                onChange={(e) => setPhoneLast4Input(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="Contoh: 7890"
+                required={!(activeAuth.token && refInput.trim().toUpperCase() === activeAuth.reference)}
+              />
+            </div>
+          </div>
+          <div className="track-search-actions">
+            <button className="customer-submit track-submit-btn" type="submit" disabled={loading}>
+              <Search size={16} />
+              <span>{loading ? 'Memeriksa…' : needsPhoneVerify ? 'Verifikasi & Lacak' : 'Cek Status'}</span>
+            </button>
+            {data && (
+              <button
+                type="button"
+                className="track-refresh-btn"
+                onClick={() => fetchTracking(data.referenceNumber, activeAuth)}
+                disabled={loading}
+              >
+                <RefreshCw size={15} /> Muat Ulang
+              </button>
+            )}
+          </div>
+        </form>
+
+        {needsPhoneVerify && !error && (
+          <div className="track-verify-banner" role="status">
+            <ShieldCheck size={18} />
+            <div>
+              <b>Verifikasi diperlukan untuk {activeAuth.reference}</b>
+              <p>Masukkan 4 digit terakhir nomor WhatsApp yang digunakan saat mendaftar agar data Anda tetap aman.</p>
+            </div>
+          </div>
+        )}
+
+        {error && <p className="error" role="alert">{error}</p>}
+
+        {loading && !data && (
+          <div className="track-loading" role="status">
+            <Clock size={18} />
+            <span>Memuat informasi pelacakan…</span>
+          </div>
+        )}
+
+        {data && (
+          <div className="track-result">
+            <div className="track-summary-card">
+              <div className="track-summary-head">
+                <div>
+                  <span className="track-type-tag">
+                    {data.type === 'order' ? <><Package size={13} /> PESANAN</> : <><Headphones size={13} /> KELUHAN</>}
+                  </span>
+                  <div className="track-ref-row">
+                    <h2>{data.referenceNumber}</h2>
+                    <button type="button" className="track-copy-btn" onClick={copyReference} title="Salin kode referensi">
+                      {copied ? <><Check size={13} /> Tersalin</> : <><Copy size={13} /> Salin</>}
+                    </button>
+                  </div>
+                </div>
+                <div className="track-status-col">
+                  <em className={`status-badge status-${data.status.toLowerCase()}`}>{data.statusLabel}</em>
+                  <span className={`track-live-pill ${liveConnected ? 'online' : ''}`}>
+                    <span className="track-live-dot" />
+                    {liveConnected ? 'Pembaruan real-time aktif' : 'Sinkronisasi otomatis'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="track-meta-grid">
+                <div>
+                  <small>Pelanggan</small>
+                  <b>{data.customerNameMasked}</b>
+                  {data.customerPhoneMasked && <span>{data.customerPhoneMasked}</span>}
+                </div>
+                {data.branch && (
+                  <div>
+                    <small>Cabang</small>
+                    <b>{data.branch.name}</b>
+                    {data.branch.address && <span>{data.branch.address}</span>}
+                  </div>
+                )}
+                <div>
+                  <small>Dibuat Pada</small>
+                  <b>{formatDateTime(data.createdAt)}</b>
+                  <span>Diperbarui {formatDateTime(data.updatedAt)}</span>
+                </div>
+              </div>
+
+              {data.statusNote && (
+                <div className={`track-note-callout ${data.status === 'CANCELLED' ? 'cancelled' : ''}`}>
+                  {data.status === 'CANCELLED' ? <XCircle size={18} /> : <MessageCircle size={18} />}
+                  <div>
+                    <small>{data.status === 'CANCELLED' ? 'Alasan Pembatalan' : 'Catatan dari Tim Sambal Joelid'}</small>
+                    <p>{data.statusNote}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="track-stepper-card">
+              <div className="track-section-head">
+                <h3>Tahapan Progres</h3>
+                <span>{data.statusLabel}</span>
+              </div>
+              <ol className="track-stepper">
+                {steps.map((step, index) => (
+                  <li
+                    key={step.key}
+                    className={`track-step ${step.done ? 'done' : ''} ${step.current ? 'current' : ''} ${step.cancelled ? 'cancelled' : ''}`}
+                  >
+                    <div className="track-step-marker">
+                      {step.cancelled ? <XCircle size={16} /> : step.done ? <CheckCircle2 size={16} /> : <span>{index + 1}</span>}
+                    </div>
+                    <div className="track-step-body">
+                      <div className="track-step-title">
+                        <b>{step.label}</b>
+                        {step.timestamp && <time>{formatDateTime(step.timestamp)}</time>}
+                      </div>
+                      <small>{step.desc}</small>
+                      {step.note && <p className="track-step-note">“{step.note}”</p>}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="track-details-grid">
+              <div className="track-detail-box">
+                <div className="track-section-head">
+                  <h3>{data.type === 'order' ? 'Rincian Pesanan' : 'Detail Keluhan'}</h3>
+                  {data.type === 'order' && <strong>{currency(data.totalAmount)}</strong>}
+                </div>
+                {data.type === 'order' ? (
+                  <>
+                    <div className="track-items-list">
+                      {(data.items || []).map((item, idx) => (
+                        <div key={idx} className="track-item-row">
+                          <span>{item.name} <b>× {item.quantity}</b></span>
+                          <b>{currency(item.subtotal)}</b>
+                        </div>
+                      ))}
+                    </div>
+                    {data.notes && (
+                      <div className="track-customer-notes">
+                        <small>Catatan pelanggan</small>
+                        <p>{data.notes}</p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="track-complaint-body">
+                    {data.category && (
+                      <span className="category-badge">{COMPLAINT_CATEGORY_LABELS[data.category] || data.category}</span>
+                    )}
+                    <p>{data.description}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="track-detail-box">
+                <div className="track-section-head">
+                  <h3>Riwayat Aktivitas</h3>
+                  <span>{(data.history || []).length} catatan</span>
+                </div>
+                <ul className="track-history-list">
+                  {(data.history || []).map((entry, idx) => (
+                    <li key={idx}>
+                      <div>
+                        <b>{entry.statusLabel}</b>
+                        {entry.note && <p>{entry.note}</p>}
+                      </div>
+                      <time>{formatDateTime(entry.createdAt)}</time>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="track-contact-card">
+              <div>
+                <small>BUTUH BANTUAN?</small>
+                <h3>{data.contact?.businessName || 'Sambal Joelid'}</h3>
+                <p>
+                  {data.branch?.address || data.contact?.address || 'Hubungi tim kami jika ada pertanyaan terkait referensi ini.'}
+                  {data.contact?.openingHours ? ` · Buka ${data.contact.openingHours}` : ''}
+                </p>
+              </div>
+              {waContactHref && (
+                <a className="track-wa-btn" href={waContactHref} target="_blank" rel="noopener noreferrer">
+                  <Phone size={15} /> Hubungi via WhatsApp
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 // ─────────────────────────── Customer ───────────────────────────────────────
 
-function Customer({ mode, setMode }) {
+function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyncTrack }) {
   const [menus, setMenus] = useState([]);
   const [branches, setBranches] = useState([]);
   const [sent, setSent] = useState(null);
@@ -63,7 +567,7 @@ function Customer({ mode, setMode }) {
     if (!items.length) { setError('Pilih minimal satu menu sebelum mengirim pesanan.'); return; }
     try {
       setError('');
-      setSent(await request('/public/orders', {
+      const created = await request('/public/orders', {
         method: 'POST',
         body: JSON.stringify({
           customerName: fd.get('name'),
@@ -72,7 +576,8 @@ function Customer({ mode, setMode }) {
           notes: fd.get('notes'),
           items,
         }),
-      }));
+      });
+      setSent({ ...created, kind: 'order' });
     } catch (e) { setError(e.message); }
   };
 
@@ -81,7 +586,7 @@ function Customer({ mode, setMode }) {
     const fd = new FormData(e.currentTarget);
     try {
       setError('');
-      setSent(await request('/public/complaints', {
+      const created = await request('/public/complaints', {
         method: 'POST',
         body: JSON.stringify({
           customerName: fd.get('name'),
@@ -90,11 +595,19 @@ function Customer({ mode, setMode }) {
           category: fd.get('category') || undefined,
           description: fd.get('description'),
         }),
-      }));
+      });
+      setSent({ ...created, kind: 'complaint' });
     } catch (e) { setError(e.message); }
   };
 
-  const navigate = next => { setError(''); setMode(next); };
+  const navigate = (next) => {
+    setError('');
+    if (next === 'track') {
+      onOpenTrack('', '');
+    } else {
+      setMode(next);
+    }
+  };
   const setQuantity = (menuId, value) => setQuantities(current => ({ ...current, [menuId]: Math.max(0, Math.min(99, Number(value) || 0)) }));
   const orderCount = Object.values(quantities).reduce((sum, qty) => sum + qty, 0);
   const orderTotal = menus.reduce((sum, menu) => sum + menu.price * (quantities[menu.id] || 0), 0);
@@ -154,28 +667,68 @@ function Customer({ mode, setMode }) {
           <span><img src="/logo_main.png" alt="Logo Sambal Joelid" /></span><b>SAMBAL<br />JOELID</b>
         </button>
         <span className="customer-header-note">PEDESNYA KELEWATAN, BIKIN NAGIH!</span>
-        <span className="customer-header-tag">LAYANAN PELANGGAN</span>
+        <div className="customer-header-actions">
+          <button
+            type="button"
+            className={`customer-header-track ${mode === 'track' ? 'active' : ''}`}
+            onClick={() => { setSent(null); navigate('track'); }}
+          >
+            <Search size={14} /> Lacak Pesanan
+          </button>
+          <span className="customer-header-tag">LAYANAN PELANGGAN</span>
+        </div>
       </header>
 
       {sent ? (
         <section className="success customer-success">
           <p className="eyebrow">BERHASIL DICATAT</p>
-          <h2>Terima kasih! {mode === 'order' ? 'Pesanan' : 'Keluhan'} Anda sudah kami terima.</h2>
+          <h2>Terima kasih! {sent.kind === 'complaint' ? 'Keluhan' : 'Pesanan'} Anda sudah kami terima.</h2>
           <p>Simpan nomor referensi ini untuk memudahkan pengecekan:</p>
           <strong>{sent.referenceNumber}</strong>
           {sent.totalAmount && <p>Total: {currency(sent.totalAmount)}</p>}
-          <button onClick={() => { setSent(null); navigate('home'); }}>Kembali ke awal →</button>
+          {sent.kind === 'order' && (
+            <p className="success-wa-hint">Tautan pelacakan real-time juga dikirim ke nomor WhatsApp Anda.</p>
+          )}
+          <div className="customer-success-actions">
+            <button
+              type="button"
+              className="success-track-btn"
+              onClick={() => {
+                const refCode = sent.referenceNumber;
+                const tkn = sent.trackingToken || '';
+                setSent(null);
+                onOpenTrack(refCode, tkn);
+              }}
+            >
+              Pantau Status Sekarang →
+            </button>
+            <button
+              type="button"
+              className="success-home-btn"
+              onClick={() => { setSent(null); navigate('home'); }}
+            >
+              Kembali ke awal
+            </button>
+          </div>
         </section>
+      ) : mode === 'track' ? (
+        <TrackView
+          initialReference={trackRoute.reference}
+          initialToken={trackRoute.token}
+          onNavigateHome={() => navigate('home')}
+          onRouteSync={onSyncTrack}
+        />
       ) : mode === 'home' ? (
         <>
           <section className="customer-hero">
             <div className="customer-hero-copy">
               <p className="eyebrow">SELAMAT DATANG DI SAMBAL JOELID</p>
               <h1>Yang pedas,<br /><em>yang berkesan.</em></h1>
-              <p>Mau pesan yang bikin nagih atau ada cerita yang ingin disampaikan? Kami siap bantu.</p>
+              <p>Mau pesan yang bikin nagih, pantau progres pesanan, atau sampaikan keluhan? Kami siap bantu.</p>
               <div className="customer-hero-actions">
                 <button onClick={() => navigate('order')}>Pesan sekarang <span>↗</span></button>
                 <button onClick={() => navigate('complaint')}>Sampaikan keluhan <span>↗</span></button>
+                <button className="hero-track-btn" onClick={() => navigate('track')}>Lacak status <span>↗</span></button>
               </div>
             </div>
             <div className="customer-hero-art">
@@ -187,7 +740,7 @@ function Customer({ mode, setMode }) {
             <h2>Ada yang bisa kami bantu?</h2>
             <p>Pilih kebutuhan Anda, kami urus sisanya.</p>
           </section>
-          <section className="customer-choices">
+          <section className="customer-choices three-cols">
             <button className="customer-choice" onClick={() => navigate('order')}>
               <span className="customer-choice-icon"><ShoppingCart size={27} /></span>
               <span><small>BUAT PESANAN</small><b>Pesan makanan</b><span>Pilih menu favorit, atur jumlahnya, dan kirim pesanan.</span></span>
@@ -196,6 +749,11 @@ function Customer({ mode, setMode }) {
             <button className="customer-choice" onClick={() => navigate('complaint')}>
               <span className="customer-choice-icon"><Headphones size={27} /></span>
               <span><small>KAMI MENDENGAR</small><b>Sampaikan keluhan</b><span>Ceritakan pengalaman Anda agar kami bisa lebih baik.</span></span>
+              <span className="customer-choice-arrow">↗</span>
+            </button>
+            <button className="customer-choice choice-track" onClick={() => navigate('track')}>
+              <span className="customer-choice-icon"><Package size={27} /></span>
+              <span><small>PANTAU REAL-TIME</small><b>Lacak status</b><span>Lihat tahapan progres pesanan atau tindak lanjut keluhan Anda.</span></span>
               <span className="customer-choice-arrow">↗</span>
             </button>
           </section>
@@ -1445,7 +2003,7 @@ function BotEvaluation({ token, onError }) {
               {editing?.id === item.id && (
                 <form className="learning-form" onSubmit={teach}>
                   <label>Maksud pelanggan<select value={form.intent} onChange={event => setForm({ ...form, intent: event.target.value })}>
-                    <option value="pesan">Memesan makanan</option><option value="keluhan">Keluhan</option><option value="tanya_menu">Tanya menu</option><option value="tanya_jam">Tanya jam buka</option><option value="tanya_lokasi">Tanya lokasi</option><option value="bicara_admin">Minta admin</option><option value="batal">Membatalkan</option><option value="lainnya">Lainnya</option>
+                    <option value="pesan">Memesan makanan</option><option value="keluhan">Keluhan</option><option value="tanya_menu">Tanya menu</option><option value="tanya_jam">Tanya jam buka</option><option value="tanya_lokasi">Tanya lokasi</option><option value="cek_status">Cek status pesanan / keluhan</option><option value="bicara_admin">Minta admin</option><option value="batal">Membatalkan</option><option value="lainnya">Lainnya</option>
                   </select></label>
                   {form.intent === 'pesan' && <><label>Menu<select required value={form.menuId} onChange={event => setForm({ ...form, menuId: event.target.value })}><option value="">Pilih menu</option>{menus.map(menu => <option key={menu.id} value={menu.id}>{menu.name}</option>)}</select></label><label>Jumlah<input type="number" min="1" max="99" value={form.qty} onChange={event => setForm({ ...form, qty: event.target.value })} /></label></>}
                   <div><button disabled={saving}>Simpan &amp; aktifkan</button><button type="button" className="ghost" onClick={() => setEditing(null)}>Batal</button></div>
@@ -1482,7 +2040,17 @@ function AdminSession({ token, onLogout }) {
   const [endDate, setEndDate] = useState('');
   const [sortOrder, setSortOrder] = useState('ASC');
   const [loading, setLoading] = useState(false);
+  const [statusNoteDraft, setStatusNoteDraft] = useState('');
+  const [notifyCustomer, setNotifyCustomer] = useState(true);
+  const [cancelPrompt, setCancelPrompt] = useState(null);
+  const [statusNotice, setStatusNotice] = useState(null);
+  const [copiedTrackUrl, setCopiedTrackUrl] = useState(false);
   const loadSequence = useRef(0);
+  const openDetailRef = useRef({ kind: 'dashboard', id: null });
+
+  useEffect(() => {
+    openDetailRef.current = { kind, id: detail?.id ?? null };
+  }, [kind, detail?.id]);
 
   useEffect(() => {
     request('/public/branches').then(setBranches).catch(() => {});
@@ -1539,8 +2107,22 @@ function AdminSession({ token, onLogout }) {
   useEffect(() => {
     if (!token) return;
     const socket = io(API.replace('/api/v1', ''), { auth: { token } });
+    const handleEvent = (ev) => (payload) => {
+      load();
+      const active = openDetailRef.current;
+      if (
+        (ev === 'order:updated' && active.kind === 'orders' && Number(payload?.id) === Number(active.id)) ||
+        (ev === 'complaint:updated' && active.kind === 'complaints' && Number(payload?.id) === Number(active.id))
+      ) {
+        request(`/admin/${active.kind}/${active.id}`, { headers: { Authorization: `Bearer ${token}` } })
+          .then((fresh) => {
+            if (openDetailRef.current.id === fresh.id) setDetail(fresh);
+          })
+          .catch(() => {});
+      }
+    };
     ['order:new', 'order:updated', 'complaint:new', 'complaint:updated',
-      'whatsapp:conversation-updated', 'whatsapp:message-received'].forEach(ev => socket.on(ev, load));
+      'whatsapp:conversation-updated', 'whatsapp:message-received'].forEach(ev => socket.on(ev, handleEvent(ev)));
     return () => socket.disconnect();
   }, [token, load]);
 
@@ -1551,6 +2133,9 @@ function AdminSession({ token, onLogout }) {
     setDetail(null);
     setChatConv(null);
     setData([]);
+    setCancelPrompt(null);
+    setStatusNotice(null);
+    setStatusNoteDraft('');
     resetFilters();
     setError('');
   };
@@ -1570,24 +2155,68 @@ function AdminSession({ token, onLogout }) {
     ? ['NEW', 'IN_REVIEW', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']
     : [];
 
-  const statusLabel = value => ({
-    NEW: 'Baru', CONFIRMED: 'Dikonfirmasi', PROCESSING: 'Diproses',
-    COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan', IN_REVIEW: 'Ditinjau',
-    IN_PROGRESS: 'Ditangani', RESOLVED: 'Terselesaikan', CLOSED: 'Ditutup',
-    AI_ACTIVE: 'AI aktif', WAITING_ADMIN: 'Menunggu admin', ADMIN_ACTIVE: 'Admin aktif',
-  }[value] || value);
+  const statusLabel = value => ADMIN_STATUS_LABELS[value] || value;
 
   const open = async (id) => {
     try {
       setError('');
+      setCancelPrompt(null);
+      setStatusNotice(null);
       const endpoint = kind === 'whatsapp'
         ? `/admin/whatsapp/conversations/${id}`
         : `/admin/${kind}/${id}`;
       const result = await request(endpoint, { headers: { Authorization: `Bearer ${token}` } });
       setDetail(result);
+      setStatusNoteDraft(result.status_note || '');
+      setNotifyCustomer(true);
       setChatConv(null);
     } catch (e) {
       setError(e.message);
+    }
+  };
+
+  const submitStatusTransition = async (nextStatus, noteText = statusNoteDraft, sendWa = notifyCustomer) => {
+    if (!detail || kind === 'whatsapp') return;
+    const previous = detail;
+    try {
+      setError('');
+      setStatusNotice(null);
+      setSaving(true);
+      const res = await request(`/admin/${kind}/${detail.id}/status`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          status: nextStatus,
+          note: noteText,
+          notifyCustomer: sendWa,
+        }),
+      });
+      setDetail(curr => (curr && curr.id === detail.id ? {
+        ...curr,
+        status: res.status,
+        status_note: res.statusNote ?? null,
+        history: res.history || curr.history,
+        allowedTransitions: res.allowedTransitions || [],
+        trackingUrl: res.trackingUrl || curr.trackingUrl,
+      } : curr));
+      setStatusNoteDraft(res.statusNote || '');
+      setCancelPrompt(null);
+      if (res.notification?.sent) {
+        setStatusNotice({ type: 'success', text: 'Status diperbarui & notifikasi WhatsApp terkirim ke pelanggan.' });
+      } else if (res.notification?.skipped) {
+        setStatusNotice({ type: 'info', text: 'Status berhasil diperbarui (tanpa notifikasi WhatsApp).' });
+      } else {
+        setStatusNotice({
+          type: 'warn',
+          text: `Status diperbarui, tetapi notifikasi WhatsApp tidak terkirim (${res.notification?.reason || 'WAHA tidak aktif'}).`,
+        });
+      }
+      load();
+    } catch (changeError) {
+      setDetail(previous);
+      setError(changeError.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1597,20 +2226,12 @@ function AdminSession({ token, onLogout }) {
     try {
       setError('');
       setSaving(true);
-      setDetail({ ...detail, [kind === 'whatsapp' ? 'state' : 'status']: value });
-      if (kind === 'whatsapp') {
-        await request(`/admin/whatsapp/conversations/${detail.id}/state`, {
-          method: 'PATCH',
-          headers: { Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ state: value }),
-        });
-      } else {
-        await request(`/admin/${kind}/${detail.id}/status`, {
-          method: 'PATCH',
-          headers: { Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ status: value }),
-        });
-      }
+      setDetail({ ...detail, state: value });
+      await request(`/admin/whatsapp/conversations/${detail.id}/state`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ state: value }),
+      });
       load();
     } catch (changeError) {
       setDetail(previous);
@@ -1877,6 +2498,12 @@ function AdminSession({ token, onLogout }) {
                     <small>Pelanggan</small>
                     <b>{detail.customer_name || 'Pelanggan WhatsApp'}</b>
                     <span>{detail.customer_phone || detail.phone}</span>
+                    {detail.branch_name && (
+                      <div className="detail-timestamp">
+                        <small>Cabang</small>
+                        <span>{detail.branch_name}</span>
+                      </div>
+                    )}
                     {detail.created_at && (
                       <div className="detail-timestamp">
                         <small>Waktu Masuk</small>
@@ -1900,6 +2527,12 @@ function AdminSession({ token, onLogout }) {
                           <b>{currency(detail.total_amount)}</b>
                         </div>
                       )}
+                      {detail.notes && (
+                        <div className="detail-customer-note">
+                          <small>Catatan Pelanggan</small>
+                          <p>{detail.notes}</p>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1921,22 +2554,166 @@ function AdminSession({ token, onLogout }) {
                     </>
                   ) : (
                     <>
-                      <label>
-                        Status
-                        <select disabled={saving} value={detail.status} onChange={change}>
-                          {statusOptions.map(s => <option value={s} key={s}>{statusLabel(s)}</option>)}
-                        </select>
-                      </label>
+                      <div className="detail-status-panel">
+                        <div className="detail-status-head">
+                          <div>
+                            <small>Status Saat Ini</small>
+                            <em className={`status-badge status-${String(detail.status || '').toLowerCase()}`}>
+                              {statusLabel(detail.status)}
+                            </em>
+                          </div>
+                          {detail.trackingUrl && (
+                            <div className="detail-track-actions">
+                              <a
+                                href={detail.trackingUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="detail-track-link"
+                                title="Buka halaman pelacakan pelanggan"
+                              >
+                                <ExternalLink size={13} /> Lacak
+                              </a>
+                              <button
+                                type="button"
+                                className="detail-track-copy"
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(detail.trackingUrl);
+                                    setCopiedTrackUrl(true);
+                                    window.setTimeout(() => setCopiedTrackUrl(false), 2000);
+                                  } catch {
+                                    // Abaikan bila clipboard tidak tersedia
+                                  }
+                                }}
+                              >
+                                {copiedTrackUrl ? <><Check size={12} /> Tersalin</> : <><Copy size={12} /> Salin Link</>}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {statusNotice && (
+                          <div className={`detail-status-notice ${statusNotice.type}`} role="status">
+                            {statusNotice.text}
+                          </div>
+                        )}
+
+                        <label className="detail-note-label">
+                          Catatan untuk pelanggan (tampil di lacak &amp; WA)
+                          <textarea
+                            rows={2}
+                            maxLength={500}
+                            disabled={saving}
+                            placeholder="Contoh: Pesanan sedang dimasak, estimasi 15 menit"
+                            value={statusNoteDraft}
+                            onChange={e => setStatusNoteDraft(e.target.value)}
+                          />
+                        </label>
+                        {statusNoteDraft.trim() !== (detail.status_note || '').trim() && (
+                          <button
+                            type="button"
+                            className="detail-save-note-btn"
+                            disabled={saving}
+                            onClick={() => submitStatusTransition(detail.status, statusNoteDraft, false)}
+                          >
+                            Simpan catatan saja
+                          </button>
+                        )}
+
+                        <label className="wa-notify-toggle">
+                          <input
+                            type="checkbox"
+                            checked={notifyCustomer}
+                            onChange={e => setNotifyCustomer(e.target.checked)}
+                            disabled={saving}
+                          />
+                          <span>Kirim notifikasi WhatsApp otomatis ke pelanggan</span>
+                        </label>
+
+                        {(() => {
+                          const transitions = detail.allowedTransitions
+                            ?? (kind === 'orders' ? ORDER_TRANSITIONS[detail.status] : COMPLAINT_TRANSITIONS[detail.status])
+                            ?? [];
+                          const actionLabels = kind === 'orders' ? ORDER_ACTION_LABELS : COMPLAINT_ACTION_LABELS;
+                          if (!transitions.length) {
+                            return <p className="detail-terminal-hint">Status sudah final — tidak ada tahapan lanjutan.</p>;
+                          }
+                          return (
+                            <div className="detail-transition-actions">
+                              {transitions.map(nextStatus => {
+                                const isDanger = nextStatus === 'CANCELLED' || nextStatus === 'CLOSED';
+                                const isPrimary = !isDanger;
+                                return (
+                                  <button
+                                    key={nextStatus}
+                                    type="button"
+                                    disabled={saving}
+                                    className={`transition-btn ${isDanger ? 'danger' : isPrimary ? 'primary' : ''}`}
+                                    onClick={() => {
+                                      if (nextStatus === 'CANCELLED') {
+                                        setCancelPrompt({ targetStatus: 'CANCELLED', reason: statusNoteDraft });
+                                      } else {
+                                        submitStatusTransition(nextStatus, statusNoteDraft, notifyCustomer);
+                                      }
+                                    }}
+                                  >
+                                    {saving ? 'Menyimpan…' : (actionLabels[nextStatus] || statusLabel(nextStatus))}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+
+                        {cancelPrompt && (
+                          <div className="cancel-confirm-box">
+                            <b>Konfirmasi Pembatalan Pesanan</b>
+                            <label>
+                              Alasan pembatalan (opsional, tampil ke pelanggan)
+                              <textarea
+                                rows={2}
+                                maxLength={500}
+                                value={cancelPrompt.reason}
+                                onChange={e => setCancelPrompt(prev => ({ ...prev, reason: e.target.value }))}
+                                placeholder="Contoh: Stok menu habis / cabang sedang tutup"
+                              />
+                            </label>
+                            <div className="cancel-confirm-actions">
+                              <button
+                                type="button"
+                                className="transition-btn danger"
+                                disabled={saving}
+                                onClick={() => submitStatusTransition(cancelPrompt.targetStatus, cancelPrompt.reason, notifyCustomer)}
+                              >
+                                {saving ? 'Membatalkan…' : 'Ya, Batalkan Pesanan'}
+                              </button>
+                              <button
+                                type="button"
+                                className="cancel-back-btn"
+                                disabled={saving}
+                                onClick={() => setCancelPrompt(null)}
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
                       {detail.source && <SourceBadge source={detail.source} />}
-                      {detail.source === 'WHATSAPP' && detail.whatsapp_conversation_id && (
-                        <button className="primary-action chat-link" onClick={() => setChatConv({ id: detail.whatsapp_conversation_id })}>
+                      {detail.source === 'WHATSAPP' && (detail.whatsapp_conversation_id || detail.conversation_id) && (
+                        <button
+                          className="primary-action chat-link"
+                          onClick={() => setChatConv({ id: detail.whatsapp_conversation_id || detail.conversation_id })}
+                        >
                           <MessageCircle size={16} /> Buka percakapan
                         </button>
                       )}
                       {kind === 'complaints' && (
-                        <label>
+                        <label style={{ marginTop: 14 }}>
                           Catatan internal
                           <textarea
+                            key={detail.id}
                             defaultValue={detail.admin_notes || ''}
                             onBlur={async e => {
                               try {
@@ -1954,6 +2731,23 @@ function AdminSession({ token, onLogout }) {
                         <div style={{ marginTop: 16 }}>
                           <small style={{ color: '#817a76', fontSize: '.63rem', textTransform: 'uppercase', letterSpacing: '.08em' }}>Deskripsi Keluhan</small>
                           <p style={{ marginTop: 6, fontSize: '.75rem', lineHeight: 1.6, color: '#333' }}>{detail.description}</p>
+                        </div>
+                      )}
+                      {detail.history?.length > 0 && (
+                        <div className="detail-history">
+                          <small>Riwayat Status</small>
+                          <ul>
+                            {detail.history.map((h, idx) => (
+                              <li key={h.id || idx}>
+                                <div>
+                                  <b>{statusLabel(h.status)}</b>
+                                  {h.actor && <span className="detail-history-actor">{h.actor}</span>}
+                                  {h.note && <p>{h.note}</p>}
+                                </div>
+                                <time>{formatDateTime(h.created_at)}</time>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
                       )}
                     </>
@@ -2037,10 +2831,66 @@ function Admin() {
 
 function App() {
   const adminPage = window.location.hostname.startsWith('admin.') || window.location.pathname.startsWith('/admin');
-  const [mode, setMode] = useState('home');
+  const initialRoute = useMemo(
+    () => (adminPage ? { mode: 'home', reference: '', token: '' } : parseCustomerRoute()),
+    [adminPage]
+  );
+  const [mode, setMode] = useState(initialRoute.mode);
+  const [trackRoute, setTrackRoute] = useState({
+    reference: initialRoute.reference,
+    token: initialRoute.token,
+  });
+
+  useEffect(() => {
+    if (adminPage) return undefined;
+    const onPopState = () => {
+      const parsed = parseCustomerRoute();
+      setMode(parsed.mode);
+      setTrackRoute({ reference: parsed.reference, token: parsed.token });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [adminPage]);
+
+  const syncTrackHistory = useCallback((reference = '', token = '', replace = false) => {
+    const cleanRef = String(reference || '').trim().toUpperCase();
+    const cleanToken = String(token || '').trim();
+    const url = cleanRef
+      ? `/lacak/${encodeURIComponent(cleanRef)}${cleanToken ? `?t=${encodeURIComponent(cleanToken)}` : ''}`
+      : '/lacak';
+    if (`${window.location.pathname}${window.location.search}` !== url) {
+      if (replace) window.history.replaceState(null, '', url);
+      else window.history.pushState(null, '', url);
+    }
+    setTrackRoute({ reference: cleanRef, token: cleanToken });
+  }, []);
+
+  const openTrack = useCallback((reference = '', token = '') => {
+    setMode('track');
+    syncTrackHistory(reference, token, false);
+  }, [syncTrackHistory]);
+
+  const setCustomerMode = useCallback((nextMode) => {
+    setMode(nextMode);
+    if (nextMode !== 'track' && window.location.pathname.startsWith('/lacak')) {
+      window.history.pushState(null, '', '/');
+      setTrackRoute({ reference: '', token: '' });
+    }
+  }, []);
+
   return (
     <main className={adminPage ? 'admin-main' : ''}>
-      {adminPage ? <Admin /> : <Customer mode={mode} setMode={setMode} />}
+      {adminPage ? (
+        <Admin />
+      ) : (
+        <Customer
+          mode={mode}
+          setMode={setCustomerMode}
+          trackRoute={trackRoute}
+          onOpenTrack={openTrack}
+          onSyncTrack={syncTrackHistory}
+        />
+      )}
     </main>
   );
 }

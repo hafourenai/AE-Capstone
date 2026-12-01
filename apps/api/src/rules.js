@@ -60,6 +60,16 @@ export const ADMIN = [
   'sambungkan ke admin', 'mau ngomong sama orang',
 ];
 
+export const CEK_STATUS = [
+  'cek status', 'cek pesanan', 'cek order', 'cek orderan', 'cek keluhan',
+  'status pesanan', 'status order', 'status orderan', 'status keluhan',
+  'lacak pesanan', 'lacak order', 'lacak status', 'pantau pesanan', 'pantau status',
+  'tracking pesanan', 'tracking order',
+  'pesanan saya sampai mana', 'pesanan sudah sampai mana', 'sampai mana pesanan',
+  'sampai mana orderan', 'sampai mana keluhan', 'orderan saya',
+  'gimana pesanan saya', 'pesanan udah jadi', 'pesanan sudah jadi', 'sudah selesai belum',
+];
+
 function padded(text) {
   return ` ${text} `;
 }
@@ -76,9 +86,10 @@ export function matchRule(norm) {
   if (!norm) return null;
   if (ADMIN.some((phrase) => hasPhrase(norm, phrase))) return { type: 'admin' };
   if (BATAL.has(norm) || [...BATAL].some((phrase) => phrase.includes(' ') && hasPhrase(norm, phrase))) return { type: 'batal' };
-  if (norm === 'menu' || MENU.some((phrase) => hasPhrase(norm, phrase))) return { type: 'menu' };
+  if (MENU.some((phrase) => hasPhrase(norm, phrase)) || norm === 'menu') return { type: 'menu' };
   if (JAM.some((phrase) => hasPhrase(norm, phrase))) return { type: 'jam' };
   if (LOKASI.some((phrase) => hasPhrase(norm, phrase))) return { type: 'lokasi' };
+  if (CEK_STATUS.some((phrase) => hasPhrase(norm, phrase))) return { type: 'cek_status' };
   if (SETUJU.has(norm)) return { type: 'setuju' };
   if (SAPAAN.has(norm)) return { type: 'sapaan' };
   if (MAU_PESAN.has(norm)) return { type: 'mau_pesan' };

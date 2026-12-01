@@ -60,9 +60,9 @@ export function formatMenuList(menus) {
 }
 
 export const DEFAULT_TEMPLATES = {
-  menu_utama: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3*, atau langsung sebutkan pesanan Kakak ya! 😊',
-  pilihan_tidak_valid: 'Mohon maaf Kak, pilihan belum sesuai. 🙏\n\nSilakan balas:\n*1* — Untuk memesan makanan\n*2* — Untuk mengajukan keluhan\n*3* — Untuk berbicara dengan admin\n\nAtau langsung sebutkan menu yang ingin dipesan ya!',
-  sapaan: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3*, atau langsung sebutkan pesanan Kakak ya! 😊',
+  menu_utama: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n*4* — Cek Status Pesanan / Keluhan 📦\n\nBalas dengan angka *1*, *2*, *3*, atau *4*, atau langsung sebutkan pesanan Kakak ya! 😊',
+  pilihan_tidak_valid: 'Mohon maaf Kak, pilihan belum sesuai. 🙏\n\nSilakan balas:\n*1* — Untuk memesan makanan\n*2* — Untuk mengajukan keluhan\n*3* — Untuk berbicara dengan admin\n*4* — Untuk cek status pesanan / keluhan\n\nAtau langsung sebutkan menu yang ingin dipesan ya!',
+  sapaan: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n*4* — Cek Status Pesanan / Keluhan 📦\n\nBalas dengan angka *1*, *2*, *3*, atau *4*, atau langsung sebutkan pesanan Kakak ya! 😊',
   menu: '🌶️ Daftar menu Sambal Joelid:\n\n{daftar}\n\nSebutkan nama menu dan jumlahnya ya, Kak! 😊',
   menu_kosong: 'Mohon maaf Kak, belum ada menu yang tersedia saat ini. Saya sambungkan ke staf kami ya.',
   tanya_jam: 'Kami buka {jam_buka}.',
@@ -82,33 +82,55 @@ export const DEFAULT_TEMPLATES = {
   handoff: 'Baik Bapak/Ibu, saya sambungkan ke staf kami ya. Mohon ditunggu sebentar.',
   timeout: 'Mohon tunggu sebentar ya Kak, kami sedang menyambungkan ke staf kami.',
   media: 'Mohon maaf Kak, untuk pesan gambar/dokumen langsung saya sambungkan ke staf kami ya. Mohon ditunggu sebentar.',
-  sukses: '✅ Yeay! Pesanan Anda berhasil dicatat! 🎉\n\nNomor Pesanan: {referensi}\nTotal: {total}\n\nTerima kasih sudah memesan di Sambal Joelid, Kak {nama}! ❤️',
+  sukses: '✅ Yeay! Pesanan Anda berhasil dicatat! 🎉\n\nNomor Pesanan: {referensi}\nTotal: {total}{lacak_section}\n\nTerima kasih sudah memesan di Sambal Joelid, Kak {nama}! ❤️',
   gagal_simpan: 'Mohon maaf Kak, pesanan belum bisa disimpan. Saya sambungkan ke staf kami ya.',
   stok_habis: 'Mohon maaf Kak, ada menu yang stoknya habis. Silakan pilih menu lain ya.',
   keluhan_konfirmasi: 'Kami catat keluhan Bapak/Ibu: "{keluhan}". Balas YA untuk mengirim atau BATAL untuk membatalkan.',
-  keluhan_sukses: 'Keluhan Bapak/Ibu sudah kami terima. Nomor referensi: {referensi}. Terima kasih.',
+  keluhan_sukses: 'Keluhan Bapak/Ibu sudah kami terima. Nomor referensi: {referensi}. Terima kasih.{lacak_section}',
   rate_limit: 'Mohon maaf Kak, pesan Anda sedang kami proses. Mohon ditunggu sebentar ya.',
+  tanya_referensi: '📦 Boleh kirimkan *kode referensi* pesanan (contoh: `ORD-...`) atau keluhan (`CMP-...`) yang ingin Kakak cek?\n\nAtau jika pesanan Kakak dibuat lewat nomor WhatsApp ini, balas *CEK* untuk lihat pesanan/keluhan terakhir Anda.',
+  status_tidak_ditemukan: 'Mohon maaf Kak, kode referensi tersebut tidak ditemukan atau bukan milik nomor WhatsApp ini. 🙏\n\nPastikan kode ditulis lengkap (contoh: `ORD-...` atau `CMP-...`) atau hubungi staf kami jika butuh bantuan.',
+  status_pesanan_detail: '📦 *Status Pesanan {referensi}*\n\nStatus saat ini: *{status}*\nCabang: {cabang}\nTotal: {total}{catatan_section}{lacak_section}',
+  status_keluhan_detail: '🎧 *Status Keluhan {referensi}*\n\nStatus saat ini: *{status}*{catatan_section}{lacak_section}',
+  notif_web_order_baru: '✅ Halo Kak {nama}, pesanan Anda di *Sambal Joelid* sudah kami terima!\n\nNomor Pesanan: *{referensi}*\nCabang: {cabang}\nTotal: *{total}*{lacak_section}\n\nKami akan mengabari jika ada pembaruan status pesanan. Terima kasih! 🌶️',
+  notif_order_confirmed: '✅ Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sudah *Dikonfirmasi* oleh tim kami dan segera disiapkan.{catatan_section}{lacak_section}',
+  notif_order_processing: '🔥 Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sedang *Diproses / Dimasak* di dapur kami.{catatan_section}{lacak_section}',
+  notif_order_completed: '🎉 Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sudah *Selesai* dan siap! Terima kasih sudah memesan di Sambal Joelid.{catatan_section}{lacak_section}',
+  notif_order_cancelled: '❌ Halo Kak {nama}, mohon maaf pesanan *{referensi}* di *{cabang}* telah *Dibatalkan*.{catatan_section}{lacak_section}',
+  notif_complaint_in_review: '🔍 Halo Kak {nama}, keluhan *{referensi}* sudah kami terima dan sedang *Ditinjau* oleh tim kami.{catatan_section}{lacak_section}',
+  notif_complaint_in_progress: '🛠️ Halo Kak {nama}, keluhan *{referensi}* sedang *Ditangani* oleh tim Sambal Joelid.{catatan_section}{lacak_section}',
+  notif_complaint_resolved: '✅ Halo Kak {nama}, keluhan *{referensi}* telah *Terselesaikan*. Terima kasih atas masukan Kakak!{catatan_section}{lacak_section}',
+  notif_complaint_closed: '📌 Halo Kak {nama}, keluhan *{referensi}* telah *Ditutup*. Jika masih ada kendala, silakan hubungi kami kembali.{catatan_section}{lacak_section}',
 };
 
 // Perbarui hanya template bawaan versi sebelumnya; template yang diedit admin tetap dipertahankan.
 const PREVIOUS_TEMPLATES = {
   menu_utama: [
+    'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3*, atau langsung sebutkan pesanan Kakak ya! 😊',
     'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3* ya! 😊',
   ],
   sapaan: [
+    'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3*, atau langsung sebutkan pesanan Kakak ya! 😊',
     'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3* ya! 😊',
   ],
   pilihan_tidak_valid: [
+    'Mohon maaf Kak, pilihan belum sesuai. 🙏\n\nSilakan balas:\n*1* — Untuk memesan makanan\n*2* — Untuk mengajukan keluhan\n*3* — Untuk berbicara dengan admin\n\nAtau langsung sebutkan menu yang ingin dipesan ya!',
     'Mohon maaf Kak, pilihan belum sesuai. 🙏\n\nSilakan balas:\n*1* — Untuk memesan makanan\n*2* — Untuk mengajukan keluhan\n*3* — Untuk berbicara dengan admin\n\nAtau ketik *batal* untuk keluar.',
   ],
   menu: [
-    '🌶️ Daftar menu Sambal Joelid:\n{daftar}\n\nSebutkan nama menu dan jumlahnya ya, Kak! 😊',
+    '🌶️ Daftar menu Sambal Joelid:\n\n{daftar}\n\nSebutkan nama menu dan jumlahnya ya, Kak! 😊',
   ],
   konfirmasi: [
     '📋 Ringkasan pesanan untuk *{nama}:*\n\n{ringkasan}\n\n*Total: {total}*\n\nSudah sesuai? Balas *YA* untuk konfirmasi atau *BATAL* untuk membatalkan.',
     'Pesanan {nama}: {ringkasan}. Total {total}. Sudah benar? Balas YA, atau BATAL jika ingin mengubah.',
   ],
-  sukses: ['Pesanan Bapak/Ibu sudah dicatat. Nomor pesanan: {referensi}. Total {total}. Terima kasih.'],
+  sukses: [
+    '✅ Yeay! Pesanan Anda berhasil dicatat! 🎉\n\nNomor Pesanan: {referensi}\nTotal: {total}\n\nTerima kasih sudah memesan di Sambal Joelid, Kak {nama}! ❤️',
+    'Pesanan Bapak/Ibu sudah dicatat. Nomor pesanan: {referensi}. Total {total}. Terima kasih.',
+  ],
+  keluhan_sukses: [
+    'Keluhan Bapak/Ibu sudah kami terima. Nomor referensi: {referensi}. Terima kasih.',
+  ],
 };
 
 export class TemplateStore {

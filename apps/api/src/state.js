@@ -8,6 +8,7 @@ export const BOT_STATES = [
   'ALAMAT_ATAU_AMBIL',
   'KELUHAN_DESKRIPSI',
   'KELUHAN_NAMA',
+  'CEK_STATUS',
   'SELESAI',
   'HANDOFF',
 ];

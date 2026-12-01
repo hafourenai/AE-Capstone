@@ -4,6 +4,18 @@ import { extractQuantity } from './menuMatcher.js';
 import { resolveBranch } from './services/cartManager.js';
 import { addDraftItem, clearDraft, emptyDraft, removeDraftItem, SESSION_RESET_MINUTES } from './state.js';
 import { formatMenuList, formatRupiah } from './templates.js';
+import { normalizePhoneNumber } from './webhook.js';
+import {
+  ensureTrackingToken,
+  formatStatusNoteSection,
+  formatTrackLinkSection,
+  STATUS_LABELS,
+} from './services/tracking.js';
+
+export function extractReferenceCode(raw) {
+  const match = String(raw ?? '').toUpperCase().match(/\b((?:ORD|CMP)-[A-Z0-9]+(?:-[A-Z0-9]+)*)\b/);
+  return match ? match[1] : null;
+}
 
 const NAME_BLOCKLIST = new Set([
   'nama', 'saya', 'aku', 'kak', 'kakak', 'bapak', 'ibu', 'pak', 'bu', 'mas', 'mba',
@@ -77,8 +89,13 @@ export class BotHandler {
     if (rule?.type === 'jam') return this.jam(session, settings);
     if (rule?.type === 'lokasi') return this.lokasi(session, settings, branches);
 
+    const rawRef = extractReferenceCode(raw);
+    if (rawRef && !['KELUHAN_DESKRIPSI', 'KELUHAN_NAMA'].includes(session.botState)) {
+      return this.cekStatus(session, conversationId, phone, rawRef);
+    }
+
     // Menu utama deterministik:
-    // Jika pelanggan berada di state IDLE dan mengirim angka 1, 2, atau 3
+    // Jika pelanggan berada di state IDLE dan mengirim angka 1, 2, 3, atau 4
     if (session.botState === 'IDLE') {
       if (norm === '1') {
         session.botState = 'PILIH_MENU';
@@ -95,6 +112,12 @@ export class BotHandler {
       }
       if (norm === '3') {
         return this.handoff(session);
+      }
+      if (norm === '4') {
+        session.botState = 'CEK_STATUS';
+        session.failCount = 0;
+        this.save(session);
+        return this.out(this.templates.render('tanya_referensi'), 'rules', 'cek_status');
       }
       if (rule?.type === 'sapaan') {
         session.botState = 'MENU_UTAMA';
@@ -122,17 +145,38 @@ export class BotHandler {
       if (norm === '3') {
         return this.handoff(session);
       }
+      if (norm === '4') {
+        session.botState = 'CEK_STATUS';
+        session.failCount = 0;
+        this.save(session);
+        return this.out(this.templates.render('tanya_referensi'), 'rules', 'cek_status');
+      }
       if (rule?.type === 'menu') return this.menu(session, menus);
       if (rule?.type === 'mau_pesan') return this.tanyaMenu(session);
       if (rule?.type === 'sapaan') return this.sapaan(session, settings);
+      if (rule?.type === 'cek_status') return this.cekStatus(session, conversationId, phone, rawRef);
 
-      // Jika mengirim angka selain 1, 2, 3 di MENU_UTAMA
+      // Jika mengirim angka selain 1, 2, 3, 4 di MENU_UTAMA
       if (isBareNumber(norm)) {
         return this.out(this.templates.render('pilihan_tidak_valid'), 'rules', 'menu_utama');
       }
 
       // Jika bukan angka (misal langsung menyebut nama menu atau pesan), pindah ke PILIH_MENU dan lanjutkan
       session.botState = 'PILIH_MENU';
+    }
+
+    if (session.botState === 'CEK_STATUS') {
+      if (
+        norm === 'cek' ||
+        norm === 'terakhir' ||
+        norm === 'terbaru' ||
+        norm === 'pesanan saya' ||
+        norm === 'keluhan saya' ||
+        rule?.type === 'setuju' ||
+        rule?.type === 'cek_status'
+      ) {
+        return this.cekStatus(session, conversationId, phone, rawRef);
+      }
     }
 
     // State keluhan langkah 1: menerima deskripsi keluhan
@@ -160,6 +204,9 @@ export class BotHandler {
     if (rule?.type === 'menu') return this.menu(session, menus);
     if (rule?.type === 'sapaan') return this.sapaan(session, settings);
     if (rule?.type === 'mau_pesan') return this.tanyaMenu(session);
+    if (rule?.type === 'cek_status' && !['KELUHAN_DESKRIPSI', 'KELUHAN_NAMA'].includes(session.botState)) {
+      return this.cekStatus(session, conversationId, phone, rawRef);
+    }
 
     if (session.botState === 'KONFIRMASI' && rule?.type === 'setuju') {
       return this.confirm(session, phone, menus);
@@ -266,7 +313,7 @@ export class BotHandler {
     if (learned) {
       let learnedItems = [];
       try { learnedItems = JSON.parse(learned.items_json || '[]'); } catch { learnedItems = []; }
-      return this.applyLearned(session, raw, learned.intent, learnedItems, menus, branches);
+      return this.applyLearned(session, raw, learned.intent, learnedItems, menus, branches, phone);
     }
 
     // Lapisan 3: LLM.
@@ -277,12 +324,13 @@ export class BotHandler {
     return Object.fromEntries(this.db.prepare('SELECT key, value FROM business_settings').all().map((row) => [row.key, row.value]));
   }
 
-  applyLearned(session, raw, intent, items, menus, branches) {
+  applyLearned(session, raw, intent, items, menus, branches, phone = '') {
     if (intent === 'tanya_menu') return this.menu(session, menus);
     if (intent === 'tanya_jam') return this.jam(session, this.settings());
-    if (intent === 'tanya_lokasi') return this.lokasi(session, this.settings());
+    if (intent === 'tanya_lokasi') return this.lokasi(session, this.settings(), branches);
     if (intent === 'bicara_admin') return this.handoff(session);
     if (intent === 'batal') return this.cancel(session);
+    if (intent === 'cek_status') return this.cekStatus(session, session.conversationId, phone, extractReferenceCode(raw));
     if (intent === 'keluhan') {
       session.draft.kind = 'complaint';
       session.draft.description = raw;
@@ -652,9 +700,10 @@ export class BotHandler {
     const { intent, items, keluhan } = result.data;
     if (intent === 'tanya_menu') return this.menu(session, menus);
     if (intent === 'tanya_jam') return this.jam(session, this.settings());
-    if (intent === 'tanya_lokasi') return this.lokasi(session, this.settings());
+    if (intent === 'tanya_lokasi') return this.lokasi(session, this.settings(), branches);
     if (intent === 'bicara_admin') return this.handoff(session);
     if (intent === 'batal') return this.cancel(session);
+    if (intent === 'cek_status') return this.cekStatus(session, session.conversationId, phone, extractReferenceCode(raw));
 
     if (intent === 'keluhan') {
       session.draft.kind = 'complaint';
@@ -695,6 +744,8 @@ export class BotHandler {
         return this.out(this.templates.render('keluhan_sukses', {
           referensi: complaint.reference,
           nama: customerName,
+          lacak_url: complaint.trackingUrl || '',
+          lacak_section: formatTrackLinkSection(complaint.trackingUrl),
         }), 'rules', 'keluhan');
       } catch (error) {
         this.logger.error?.(`[bot] Gagal simpan keluhan: ${error.message}`);
@@ -716,6 +767,8 @@ export class BotHandler {
         referensi: order.reference,
         total: formatRupiah(order.totalAmount).replace(/^Rp/, 'Rp '),
         nama: draft.customerName,
+        lacak_url: order.trackingUrl || '',
+        lacak_section: formatTrackLinkSection(order.trackingUrl),
       }), 'rules', 'pesan', { order });
     } catch (error) {
       if (error.message === 'BRANCH_CLOSED') {
@@ -731,6 +784,106 @@ export class BotHandler {
       }
       return this.handoff(session);
     }
+  }
+
+  cekStatus(session, conversationId, phone, rawRef = null) {
+    const normalizedPhone = normalizePhoneNumber(phone);
+    const rawPhone = String(phone || '').trim();
+    const isOwner = (row) => {
+      if (!row) return false;
+      if (row.whatsapp_conversation_id && Number(row.whatsapp_conversation_id) === Number(conversationId)) return true;
+      if (normalizedPhone && normalizePhoneNumber(row.customer_phone) === normalizedPhone) return true;
+      if (rawPhone && String(row.customer_phone || '').trim() === rawPhone) return true;
+      return false;
+    };
+
+    let targetKind = null;
+    let record = null;
+
+    if (rawRef) {
+      if (rawRef.startsWith('ORD-')) {
+        const row = this.db.prepare(
+          'SELECT o.*, b.name AS branch_name FROM customer_orders o LEFT JOIN branches b ON b.id = o.branch_id WHERE UPPER(o.reference_number) = ?'
+        ).get(rawRef);
+        if (isOwner(row)) { targetKind = 'order'; record = row; }
+      } else if (rawRef.startsWith('CMP-')) {
+        const row = this.db.prepare(
+          'SELECT c.*, b.name AS branch_name FROM customer_complaints c LEFT JOIN branches b ON b.id = c.branch_id WHERE UPPER(c.reference_number) = ?'
+        ).get(rawRef);
+        if (isOwner(row)) { targetKind = 'complaint'; record = row; }
+      }
+      session.botState = 'IDLE';
+      session.failCount = 0;
+      this.save(session);
+      if (!record) {
+        return this.out(this.templates.render('status_tidak_ditemukan'), 'rules', 'cek_status');
+      }
+    } else {
+      const orders = this.db.prepare(
+        'SELECT o.*, b.name AS branch_name FROM customer_orders o LEFT JOIN branches b ON b.id = o.branch_id ORDER BY o.created_at DESC, o.id DESC LIMIT 100'
+      ).all().filter(isOwner);
+      const complaints = this.db.prepare(
+        'SELECT c.*, b.name AS branch_name FROM customer_complaints c LEFT JOIN branches b ON b.id = c.branch_id ORDER BY c.created_at DESC, c.id DESC LIMIT 100'
+      ).all().filter(isOwner);
+
+      const latestOrder = orders[0] || null;
+      const latestComplaint = complaints[0] || null;
+      if (latestOrder && latestComplaint) {
+        const orderTime = new Date(String(latestOrder.created_at).replace(' ', 'T') + 'Z').getTime() || 0;
+        const complaintTime = new Date(String(latestComplaint.created_at).replace(' ', 'T') + 'Z').getTime() || 0;
+        if (complaintTime > orderTime) { targetKind = 'complaint'; record = latestComplaint; }
+        else { targetKind = 'order'; record = latestOrder; }
+      } else if (latestOrder) {
+        targetKind = 'order';
+        record = latestOrder;
+      } else if (latestComplaint) {
+        targetKind = 'complaint';
+        record = latestComplaint;
+      }
+
+      if (!record) {
+        if (session.botState === 'CEK_STATUS') {
+          session.botState = 'IDLE';
+          session.failCount = 0;
+          this.save(session);
+          return this.out(this.templates.render('status_tidak_ditemukan'), 'rules', 'cek_status');
+        }
+        session.botState = 'CEK_STATUS';
+        session.failCount = 0;
+        this.save(session);
+        return this.out(this.templates.render('tanya_referensi'), 'rules', 'cek_status');
+      }
+      session.botState = 'IDLE';
+      session.failCount = 0;
+      this.save(session);
+    }
+
+    const table = targetKind === 'order' ? 'customer_orders' : 'customer_complaints';
+    const token = ensureTrackingToken(this.db, table, record.id, record.tracking_token);
+    const trackingUrl = this.bridge?.getTrackingUrl?.(record.reference_number, token) || '';
+    const statusLabel = STATUS_LABELS[record.status] || record.status;
+
+    if (targetKind === 'order') {
+      return this.out(this.templates.render('status_pesanan_detail', {
+        referensi: record.reference_number,
+        status: statusLabel,
+        cabang: record.branch_name || record.branch_id || '-',
+        total: formatRupiah(record.total_amount).replace(/^Rp/, 'Rp '),
+        catatan: record.status_note || '',
+        catatan_section: formatStatusNoteSection(record.status_note),
+        lacak_url: trackingUrl,
+        lacak_section: formatTrackLinkSection(trackingUrl),
+      }), 'rules', 'cek_status');
+    }
+
+    return this.out(this.templates.render('status_keluhan_detail', {
+      referensi: record.reference_number,
+      status: statusLabel,
+      catatan: record.status_note || '',
+      catatan_section: formatStatusNoteSection(record.status_note),
+      lacak_url: trackingUrl,
+      lacak_section: formatTrackLinkSection(trackingUrl),
+    }), 'rules', 'cek_status');
   }
 
   fail(session) {

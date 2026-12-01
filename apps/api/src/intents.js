@@ -11,6 +11,7 @@ export const INTENTS = [
   'batal',
   'bicara_admin',
   'keluhan',
+  'cek_status',
   'lainnya',
 ];
 
@@ -24,6 +25,7 @@ export const INTENT_DESCRIPTIONS = {
   batal: 'pelanggan membatalkan pesanan',
   bicara_admin: 'pelanggan minta bicara dengan staf/admin manusia',
   keluhan: 'pelanggan menyampaikan keluhan',
+  cek_status: 'pelanggan menanyakan status pesanan atau keluhan (atau mengirim kode ORD-/CMP-)',
   lainnya: 'tidak termasuk intent lain atau tidak jelas',
 };
 

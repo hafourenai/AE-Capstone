@@ -19,7 +19,7 @@ test('rules: batal dalam berbagai penulisan', () => {
   assert.ok(BATAL.has('batal'));
 });
 
-test('rules: lihat menu, jam, lokasi, admin', () => {
+test('rules: lihat menu, jam, lokasi, admin, cek status', () => {
   assert.equal(rule('menu')?.type, 'menu');
   assert.equal(rule('daftar menu')?.type, 'menu');
   assert.equal(rule('mau lihat menu')?.type, 'menu');
@@ -30,6 +30,10 @@ test('rules: lihat menu, jam, lokasi, admin', () => {
   assert.equal(rule('admin')?.type, 'admin');
   assert.equal(rule('mau bicara orang')?.type, 'admin');
   assert.equal(rule('cs')?.type, 'admin');
+  assert.equal(rule('cek status')?.type, 'cek_status');
+  assert.equal(rule('lacak pesanan')?.type, 'cek_status');
+  assert.equal(rule('status pesanan saya')?.type, 'cek_status');
+  assert.equal(rule('sampai mana pesanan')?.type, 'cek_status');
 });
 
 test('rules: kalimat pesanan tidak dianggap perintah baku', () => {

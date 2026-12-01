@@ -1,10 +1,17 @@
 import crypto from 'node:crypto';
+import { buildTrackingUrl, generateTrackingToken } from './tracking.js';
 
 export class OrderComplaintBridge {
-  constructor(db, waha, io) {
+  constructor(db, waha, io, options = {}) {
     this.db = db;
     this.waha = waha;
     this.io = io;
+    this.publicWebUrl = options.publicWebUrl || '';
+    this.templates = options.templates || null;
+  }
+
+  getTrackingUrl(reference, trackingToken) {
+    return buildTrackingUrl(this.publicWebUrl, reference, trackingToken);
   }
 
   /**
@@ -97,11 +104,12 @@ export class OrderComplaintBridge {
       const { branch, items: enrichedItems, totalAmount } = this.validateAndCalculateOrder(branchId, items);
 
       const reference = this.generateRef('ORD');
+      const trackingToken = generateTrackingToken();
       const result = this.db
         .prepare(
-          'INSERT INTO customer_orders(reference_number, customer_name, customer_phone, branch_id, notes, total_amount, status, source, whatsapp_conversation_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)'
+          'INSERT INTO customer_orders(reference_number, customer_name, customer_phone, branch_id, notes, total_amount, status, source, whatsapp_conversation_id, tracking_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)'
         )
-        .run(reference, customerName, customerPhone, branchId, notes || null, totalAmount, 'NEW', 'WHATSAPP', conversationId);
+        .run(reference, customerName, customerPhone, branch.id, notes || null, totalAmount, 'NEW', 'WHATSAPP', conversationId, trackingToken);
 
       const orderId = result.lastInsertRowid;
       const addItem = this.db.prepare(
@@ -112,7 +120,17 @@ export class OrderComplaintBridge {
         addItem.run(orderId, item.menu.id, item.menu.name, item.menu.price, item.quantity, item.menu.price * item.quantity);
       });
 
-      return { id: orderId, reference, totalAmount };
+      this.db
+        .prepare('INSERT INTO order_status_history(order_id, status, note, actor, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)')
+        .run(orderId, 'NEW', null, 'WHATSAPP');
+
+      return {
+        id: orderId,
+        reference,
+        totalAmount,
+        trackingToken,
+        trackingUrl: this.getTrackingUrl(reference, trackingToken),
+      };
     });
 
     try {
@@ -138,14 +156,29 @@ export class OrderComplaintBridge {
       if (branchId && !this.db.prepare('SELECT 1 FROM branches WHERE id = ? AND active = 1').get(branchId)) {
         throw new Error('BRANCH_NOT_FOUND');
       }
-      const reference = this.generateRef('CMP');
-      const result = this.db
-        .prepare(
-          'INSERT INTO customer_complaints(reference_number, customer_name, customer_phone, branch_id, category, description, status, source, whatsapp_conversation_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)'
-        )
-        .run(reference, customerName, customerPhone, branchId || null, category || null, description, 'NEW', 'WHATSAPP', conversationId);
+      const createTx = this.db.transaction(() => {
+        const reference = this.generateRef('CMP');
+        const trackingToken = generateTrackingToken();
+        const result = this.db
+          .prepare(
+            'INSERT INTO customer_complaints(reference_number, customer_name, customer_phone, branch_id, category, description, status, source, whatsapp_conversation_id, tracking_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)'
+          )
+          .run(reference, customerName, customerPhone, branchId || null, category || null, description, 'NEW', 'WHATSAPP', conversationId, trackingToken);
 
-      const complaint = { id: result.lastInsertRowid, reference };
+        const complaintId = result.lastInsertRowid;
+        this.db
+          .prepare('INSERT INTO complaint_status_history(complaint_id, status, note, actor, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)')
+          .run(complaintId, 'NEW', null, 'WHATSAPP');
+
+        return {
+          id: complaintId,
+          reference,
+          trackingToken,
+          trackingUrl: this.getTrackingUrl(reference, trackingToken),
+        };
+      });
+
+      const complaint = createTx();
       // Emit socket event ke admin
       this.io.to('admins').emit('complaint:new', {
         id: complaint.id,
