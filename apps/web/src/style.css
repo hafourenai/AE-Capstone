@@ -173,12 +173,29 @@ form > button, .success button { background: #211813; color: #fffaf0; border: 0;
 }
 @media (max-width: 650px) {
   main { padding: 16px; }
+  .admin-shell { display: block; padding-bottom: 72px; }
+  .admin-sidebar { position: fixed; z-index: 15; inset: auto 0 0; width: 100%; height: 66px; padding: 8px 12px; }
+  .admin-brand, .sidebar-foot { display: none; }
+  .admin-sidebar nav { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; width: 100%; }
+  .admin-sidebar nav button { min-width: 0; padding: 8px 1px; font-size: .52rem; gap: 2px; }
+  .sidebar-theme { position: absolute; right: 12px; top: -47px; z-index: 30; margin: 0; padding: 3px; border: 0; border-radius: 9px; background: #064d2b; box-shadow: 0 2px 8px #0003; }
+  .sidebar-theme > span { display: none; }
+  .sidebar-theme > div { display: flex; gap: 2px; }
+  .sidebar-theme button { width: 34px; min-height: 34px; border: 0; }
+  .admin-sidebar nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; gap: 2px; width: 100%; }
+  .admin-sidebar nav button { display: flex; justify-content: center; min-width: 0; padding: 8px 1px; font-size: .52rem; gap: 2px; }
+  .admin-workspace { padding: 20px 14px 90px; }
+  .admin-topbar h1 { font-size: 2rem; }
   .admin-main { padding: 0; }
   .admin-main > .tabs { top: 10px; right: 12px; }
   .admin-main > .tabs button:first-child { display: none; }
   .admin-shell { display: block; padding-bottom: 72px; }
   .admin-sidebar { position: fixed; z-index: 15; inset: auto 0 0; width: 100%; height: 66px; padding: 8px 12px; }
   .admin-brand, .sidebar-foot { display: none; }
+  .sidebar-theme { position: absolute; right: 12px; top: -47px; z-index: 30; margin: 0; padding: 3px; border: 0; border-radius: 9px; background: #064d2b; box-shadow: 0 2px 8px #0003; }
+  .sidebar-theme > span { display: none; }
+  .sidebar-theme > div { display: flex; gap: 2px; }
+  .sidebar-theme button { width: 34px; min-height: 34px; border: 0; }
   .admin-sidebar nav { display: grid; grid-template-columns: repeat(6, 1fr); margin: 0; gap: 4px; }
   .admin-sidebar nav button { display: flex; justify-content: center; font-size: .6rem; }
   .admin-workspace { padding: 20px 14px 90px; }
@@ -274,6 +291,8 @@ form > button, .success button { background: #211813; color: #fffaf0; border: 0;
   .learning-form { grid-template-columns: 1fr; }
   .admin-sidebar nav button { padding-inline: 2px; font-size: .5rem; gap: 2px; }
   .admin-sidebar nav button svg { width: 16px; }
+  .sidebar-theme > span { display: none; }
+  .sidebar-theme > div { grid-template-columns: 1fr; }
 }
 
 /* Sambal Joelid brand system — warm warung energy, built for focused operations */

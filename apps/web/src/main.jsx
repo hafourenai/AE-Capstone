@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
-import { Archive, ArrowUpDown, BrainCircuit, Check, CheckCircle2, Clock, Copy, Edit2, ExternalLink, Headphones, LayoutDashboard, LogOut, MapPin, MessageCircle, Minus, Package, Phone, Plus, PlusCircle, Power, RefreshCw, RotateCcw, Search, Send, Settings, ShieldCheck, ShoppingCart, Store, Trash2, Utensils, Wifi, X, XCircle } from 'lucide-react';
+import { Archive, ArrowUpDown, BrainCircuit, Check, CheckCircle2, Clock, Copy, Edit2, ExternalLink, Headphones, LayoutDashboard, LogOut, MapPin, MessageCircle, Minus, Moon, Package, Phone, Plus, PlusCircle, Power, RefreshCw, RotateCcw, Search, Send, Settings, ShieldCheck, ShoppingCart, Store, Sun, Monitor, Trash2, Utensils, Wifi, X, XCircle } from 'lucide-react';
 import './style.css';
 import CorbelDashboard from './components/ui/corbel-sales-dashboard';
+import './components/ui/admin-theme.css';
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1';
 const ORDER_STEPS = [
@@ -2026,6 +2027,9 @@ function BotEvaluation({ token, onError }) {
 
 function AdminSession({ token, onLogout }) {
   const [kind, setKind] = useState('dashboard');
+  const [themeMode, setThemeMode] = useState(() => localStorage.getItem('admin-theme') || 'system');
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const effectiveTheme = themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
   const [data, setData] = useState([]);
   const [dashboardRevision, setDashboardRevision] = useState(0);
   const [health, setHealth] = useState(null);
@@ -2052,6 +2056,17 @@ function AdminSession({ token, onLogout }) {
   useEffect(() => {
     openDetailRef.current = { kind, id: detail?.id ?? null };
   }, [kind, detail?.id]);
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setSystemDark(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('admin-theme', themeMode);
+  }, [themeMode]);
 
   useEffect(() => {
     request('/public/branches').then(setBranches).catch(() => {});
@@ -2265,7 +2280,7 @@ function AdminSession({ token, onLogout }) {
   const activeCount = data.filter(item => ['CONFIRMED', 'PROCESSING', 'IN_REVIEW', 'IN_PROGRESS', 'ADMIN_ACTIVE'].includes(item.status || item.state)).length;
 
   return (
-    <section className="admin-shell">
+    <section className={`admin-shell admin-theme-${effectiveTheme}`} data-theme-mode={themeMode}>
       {/* Sidebar */}
       <aside className="admin-sidebar">
         <div className="admin-brand">
@@ -2295,6 +2310,14 @@ function AdminSession({ token, onLogout }) {
             <LogOut /> Keluar
           </button>
         </nav>
+        <div className="sidebar-theme" aria-label="Tema admin">
+          <span>Tema tampilan</span>
+          <div role="group" aria-label="Pilih tema">
+            <button title="Terang" aria-label="Tema terang" aria-pressed={themeMode === 'light'} onClick={() => setThemeMode('light')}><Sun size={15}/></button>
+            <button title="Sistem" aria-label="Ikuti tema sistem" aria-pressed={themeMode === 'system'} onClick={() => setThemeMode('system')}><Monitor size={15}/></button>
+            <button title="Gelap" aria-label="Tema gelap" aria-pressed={themeMode === 'dark'} onClick={() => setThemeMode('dark')}><Moon size={15}/></button>
+          </div>
+        </div>
         <div className="sidebar-foot">
           <span className="online-dot" /> Sistem online
           <button onClick={onLogout}>Keluar →</button>
@@ -2317,7 +2340,7 @@ function AdminSession({ token, onLogout }) {
 
         {kind === 'settings' || kind === 'evaluation' ? null : kind === 'dashboard' ? (
           <>
-            <CorbelDashboard token={token} revision={dashboardRevision} request={request} onGo={switchKind} onLogout={onLogout} />
+            <CorbelDashboard token={token} revision={dashboardRevision} request={request} onGo={switchKind} onLogout={onLogout} theme={effectiveTheme} />
             <div className={`integration-status ${health?.waha === 'ONLINE' && !health?.degraded ? 'healthy' : 'degraded'}`}>
               <Wifi />
               <div>

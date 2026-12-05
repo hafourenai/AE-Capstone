@@ -1,32 +1,15 @@
-# Dashboard admin
+# Dashboard admin Joelid
 
-Dashboard mengadaptasi susunan Corbel di `dashboard.md` menggunakan data operasional Sambal Joelid. Komponen berada di `apps/web/src/components/ui/corbel-sales-dashboard.tsx`, dengan CSS terisolasi di folder yang sama. Folder `components/ui` menjadi tempat komponen antarmuka reusable; halaman lama tetap menggunakan JSX.
+## Ekspor Excel
+Dashboard memuat workbook `apps/web/public/Template_Cantik_Dashboard_Sambal_Joelid.xlsx` dan mengisi template di browser. Grafik, gaya sel, dan dua sheet template dipertahankan. Sheet sumber data berisi metrik bulan terpilih serta nilai pesanan selesai per bulan pada tahun terpilih. Total tahunan diberi label terpisah. Excel tetap bertema cetak, terlepas dari tema admin.
 
-Frontend menggunakan TypeScript untuk komponen baru, Motion untuk transisi, serta integrasi Tailwind melalui Vite tanpa Preflight agar reset CSS tidak mengubah halaman lama. Komponen ini tidak memerlukan komponen shadcn tambahan.
+## Tema
+Tema Terang/Gelap/Sistem berlaku pada ruang admin dan disimpan di `localStorage` sebagai `admin-theme`. Halaman pelanggan tidak terpengaruh. Pilihan sistem mengikuti preferensi OS.
 
-## Definisi angka
+## Definisi dan batas dashboard
+Semua tanggal memakai WIB. Nilai pesanan selesai adalah total pesanan berstatus COMPLETED menurut tanggal pesanan dibuat; bukan penerimaan pembayaran. Filter sumber hanya memuat Website/WhatsApp. Data langsung di luar sistem tidak disimpulkan.
 
-- `GET /api/v1/admin/dashboard?month=2026-12&source=ALL` memerlukan autentikasi admin. Sumber: `ALL`, `WEB`, `WHATSAPP`.
-- Periode mengikuti tanggal pembuatan pesanan/keluhan dalam WIB (UTC+7).
-- Nilai pesanan aktif: status NEW, CONFIRMED, PROCESSING.
-- Nilai pesanan selesai: total pesanan COMPLETED, bukan penerimaan pembayaran.
-- Item terjual: kuantitas item dari pesanan COMPLETED.
-- Persentase selesai: pesanan COMPLETED dibagi seluruh pesanan periode tersebut, termasuk yang dibatalkan.
-- Grafik menampilkan seluruh bulan pada tahun terpilih. Kartu, heatmap, dan sumber pesanan mengikuti bulan terpilih. Ekspor CSV menyertakan kedua cakupan tersebut.
-- Tidak ada data dummy, estimasi kunjungan, atau forecast.
+## Forecast eksperimental
+API menyusun kalender harian dan menguji perkiraan jumlah pesanan dengan rolling holdout terhadap baseline rata-rata tujuh hari. Metode awal adalah nilai hari yang sama minggu lalu. Perkiraan tujuh hari hanya tampil bila riwayat yang diketahui lengkap minimal 12 minggu, pesanan cukup sering (24 hari aktif dari 84), dan galat historis mengungguli baseline. Jika pemeriksaan gagal, UI menjelaskan sebabnya. Rentang adalah galat historis empiris sederhana, bukan jaminan statistik.
 
-## Pembaruan data
-
-Saat API dijalankan ulang, migrasi `joelid_menu_34_v1` menerapkan 34 menu dan harga resmi sekali saja. Nama yang cocok mempertahankan ID dan stok; menu di luar daftar dinonaktifkan. Snapshot pesanan lama dan perubahan admin setelah migrasi tetap disimpan.
-
-CSV tidak lagi diimpor otomatis saat startup biasa; impor eksplisit melalui layanan katalog masih tersedia. Pastikan sumber CSV berisi daftar terbaru sebelum melakukan impor manual.
-
-Kolom `last_activity_at` memuat waktu pesan terakhir untuk tampilan WhatsApp. Migrasi mengambil riwayat pesan lama, lalu trigger memperbaruinya setiap pesan masuk/keluar tersimpan. Jam sesi bot tetap menggunakan kolom lama.
-
-## Verifikasi
-
-```sh
-npm test
-npm run build
-npx tsc -p apps/web/tsconfig.json
-```
+`dashboard_tracking_start` mencatat sejak kapan dashboard mulai mengamati database. Hari kosong sebelum tanggal ini tidak dianggap nol: forecast dinonaktifkan sampai cakupan data cukup. Ini tidak melatih model machine-learning; baseline dihitung otomatis dari data. Fitur ini hanya perkiraan kanal order tercatat, bukan seluruh penjualan restoran.

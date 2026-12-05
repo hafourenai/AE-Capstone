@@ -12,6 +12,8 @@
     "@fontsource/fraunces": "^5.1.1",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^4.4.1",
+    "fast-xml-parser": "^5.12.1",
+    "jszip": "^3.10.2",
     "lucide-react": "^1.72.0",
     "motion": "^15.0.1",
     "react": "^19.0.0",

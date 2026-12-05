@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDatabase } from '../src/database.js';
-import { dashboardSummary } from '../src/services/dashboard.js';
+import { buildForecast, dashboardSummary } from '../src/services/dashboard.js';
 import { applyMenuRevision, JOELID_MENU } from '../src/services/menuRevision.js';
 import { CatalogService } from '../src/services/catalog.js';
 
@@ -76,4 +76,15 @@ test('configured CSV does not overwrite revised catalog on normal startup', asyn
   catalog.sync=()=>{throw new Error('Unexpected sync');};
   await catalog.init();
   assert.equal((await catalog.getMenus()).filter(m=>m.active).length,34);
+});
+
+test('forecast refuses incomplete or sparse history; weekly baseline only when backtest wins', () => {
+  const incomplete=Array.from({length:100},(_,i)=>({day:new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10),orders:i%7===0?5:0}));
+  assert.equal(buildForecast(incomplete,{historyComplete:false}).available,false);
+  assert.equal(buildForecast(incomplete).available,false);
+  const regular=Array.from({length:120},(_,i)=>({day:new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10),orders:[3,4,5,4,6,8,7][i%7]}));
+  const forecast=buildForecast(regular);
+  assert.equal(forecast.available,true);
+  assert.equal(forecast.predictions.length,7);
+  assert.equal(forecast.predictions[0].orders,regular.at(-7).orders);
 });

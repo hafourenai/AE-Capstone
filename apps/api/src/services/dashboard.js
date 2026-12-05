@@ -20,5 +20,58 @@ export function dashboardSummary(db, { month, source = 'ALL' }) {
     CAST(strftime('%H',created_at,'+7 hours') AS INTEGER)/6 AS slot, COUNT(*) AS count
     FROM customer_orders WHERE ${scope} AND ${period} GROUP BY day,slot`).all(params);
   const channels = db.prepare(`SELECT source, COUNT(*) AS count FROM customer_orders WHERE ${scope} AND ${period} GROUP BY source`).all(params);
-  return { month, source, stats, monthly, heat, channels, generatedAt: new Date().toISOString() };
+  const dailyRows = db.prepare(`SELECT date(created_at,'+7 hours') AS day, COUNT(*) AS orders,
+    COALESCE(SUM(CASE WHEN status='COMPLETED' THEN total_amount ELSE 0 END),0) AS completedValue
+    FROM customer_orders WHERE ${scope} AND date(created_at,'+7 hours') >= date('now','+7 hours','-365 days')
+      AND date(created_at,'+7 hours') < date('now','+7 hours') GROUP BY day ORDER BY day`).all(params);
+  const firstObserved = db.prepare(`SELECT MIN(date(created_at,'+7 hours')) AS day FROM customer_orders WHERE ${scope}`).get(params).day;
+  const trackingStart = db.prepare("SELECT value FROM business_settings WHERE key='dashboard_tracking_start'").get()?.value;
+  if (!trackingStart) db.prepare("INSERT OR IGNORE INTO business_settings(key,value) VALUES ('dashboard_tracking_start', date('now','+7 hours'))").run();
+  const observedStart = trackingStart || db.prepare("SELECT value FROM business_settings WHERE key='dashboard_tracking_start'").get()?.value;
+  const daily = new Map(dailyRows.map(row=>[row.day,row]));
+  const end = new Date(Date.now()+7*3600000); end.setUTCHours(0,0,0,0); end.setUTCDate(end.getUTCDate()-1);
+  const earliest = new Date(Date.now()+7*3600000); earliest.setUTCHours(0,0,0,0); earliest.setUTCDate(earliest.getUTCDate()-364);
+  const coverageStart = observedStart ? new Date(`${observedStart}T00:00:00Z`) : earliest;
+  const firstData = firstObserved ? new Date(`${firstObserved}T00:00:00Z`) : end;
+  const start = coverageStart > earliest ? coverageStart : earliest;
+  const historyComplete = firstData !== null && firstData <= start && start <= coverageStart && coverageStart >= earliest;
+  const series=[];
+  for(let d=new Date(start);d<=end;d.setUTCDate(d.getUTCDate()+1)) { const key=d.toISOString().slice(0,10); series.push({day:key,...(daily.get(key)||{orders:0,completedValue:0})}); }
+  const forecast=buildForecast(series, { historyComplete });
+  return { month, source, stats, monthly, heat, channels, generatedAt: new Date().toISOString(), forecast };
+}
+
+// Only emits estimates if we have enough calendar history. Weekly seasonal-naive forecast
+// is validated on rolling one-week holdouts against a 7-day moving-average baseline.
+export function buildForecast(series, { historyComplete = true } = {}) {
+  if (!historyComplete) return { available:false, reason:'Riwayat dimulai sebelum pencatatan dashboard ini; hari tanpa pesanan belum bisa dibedakan dari hari yang belum terekam.', observedDays:series.length, method:'weekly-seasonal-naive' };
+  const observed = series.filter(day=>day.observed !== false);
+  const n=observed.length;
+  if(n<84) return { available:false, reason:'Perlu minimal 12 minggu kalender dengan pencatatan lengkap.', observedDays:n, method:'weekly-seasonal-naive' };
+  const recent=observed.slice(-84);
+  const nonzero=recent.filter(day=>day.orders>0).length;
+  if(nonzero<24) return { available:false, reason:'Riwayat pesanan masih terlalu jarang untuk mengukur pola mingguan.', observedDays:n, method:'weekly-seasonal-naive' };
+  const map=new Map(observed.map(day=>[day.day,day.orders]));
+  const errors=[];
+  for(let i=Math.max(28,n-56);i+7<n;i++) for(let h=0;h<7;h++) {
+    const actual=observed[i+h].orders;
+    const seasonal=observed[i+h-7].orders;
+    const baseline=observed.slice(Math.max(0,i+h-7),i+h).reduce((sum,d)=>sum+d.orders,0)/Math.min(7,i+h);
+    errors.push({actual,seasonal,baseline});
+  }
+  if(errors.length<28) return {available:false,reason:'Belum cukup data untuk menguji kualitas perkiraan.',observedDays:n,method:'weekly-seasonal-naive'};
+  const mae=(key)=>errors.reduce((sum,e)=>sum+Math.abs(e.actual-e[key]),0)/errors.length;
+  const modelMae=mae('seasonal'), baselineMae=mae('baseline');
+  if(!Number.isFinite(modelMae)||modelMae>=baselineMae) return {available:false,reason:'Pola mingguan belum lebih andal daripada rata-rata sederhana.',observedDays:n,method:'weekly-seasonal-naive',backtest:{mae:modelMae,baselineMae}};
+  const recentErrors=errors.slice(-28).map(e=>Math.abs(e.actual-e.seasonal)).sort((a,b)=>a-b);
+  const band=Math.max(1,recentErrors[Math.floor(recentErrors.length*.9)]||1);
+  const last=new Date(`${observed[n-1].day}T00:00:00Z`);
+  const predictions=[];
+  for(let h=1;h<=7;h++) {
+    const target=new Date(last); target.setUTCDate(last.getUTCDate()+h);
+    const key=target.toISOString().slice(0,10), prior=new Date(target); prior.setUTCDate(target.getUTCDate()-7);
+    const estimate=map.get(prior.toISOString().slice(0,10)) ?? 0;
+    predictions.push({day:key,orders:estimate,low:Math.max(0,estimate-band),high:estimate+band});
+  }
+  return {available:true,method:'weekly-seasonal-naive',observedDays:n,backtest:{mae:modelMae,baselineMae},predictions,updatedAt:new Date().toISOString(),target:'jumlah pesanan',notice:'Perkiraan eksperimental, bukan jaminan; hanya kanal pesanan tercatat.'};
 }
