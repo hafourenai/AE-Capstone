@@ -424,10 +424,10 @@ test('WhatsApp order uses backend catalog prices and source', (t) => {
   db.prepare("INSERT INTO whatsapp_conversations(id,phone,state) VALUES (1,'628123456789','AI_ACTIVE')").run();
 
   const order = bridge.createOrderFromConfirmation(1, 'Ayu', '628123456789', 'pusat', [
-    { menuId: 'ayam-geprek', quantity: 2 },
+    { menuId: 'ayam', quantity: 2 },
   ]);
 
-  assert.equal(order.totalAmount, 36000);
+  assert.equal(order.totalAmount, 40000);
   assert.equal(db.prepare('SELECT source FROM customer_orders WHERE id=?').get(order.id).source, 'WHATSAPP');
   assert.equal(events[0].event, 'order:new');
 });
@@ -498,6 +498,6 @@ test('validateAndCalculateOrder resolves menu by name or alias as fallback', (t)
   const io = { to: () => ({ emit: () => {} }) };
   const bridge = new OrderComplaintBridge(db, null, io);
   db.prepare("INSERT INTO whatsapp_conversations(id,phone,state) VALUES (1,'628123456789','AI_ACTIVE')").run();
-  const result = bridge.validateAndCalculateOrder('pusat', [{ menuId: 'Ayam Geprek', quantity: 1 }]);
-  assert.equal(result.items[0].menuId, 'ayam-geprek');
+  const result = bridge.validateAndCalculateOrder('pusat', [{ menuId: 'Ayam', quantity: 1 }]);
+  assert.equal(result.items[0].menuId, 'ayam');
 });

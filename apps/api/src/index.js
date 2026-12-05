@@ -23,6 +23,7 @@ import { formatRupiah, TemplateStore } from './templates.js';
 import { StateStore } from './state.js';
 import { normalize } from './normalize.js';
 import { MessageLogger } from './logger.js';
+import { dashboardSummary } from './services/dashboard.js';
 import {
   applyStatusUpdate,
   buildTrackingUrl,
@@ -623,7 +624,7 @@ api.post('/public/complaints', publicLimiter, validate(complaintInput), (req, re
     res.status(422).json({ error: e.message, message: 'Keluhan tidak dapat diproses.' });
   }
 });
-function listRoute(table) { return (req, res) => { const { q = '', status = '', branchId = '', page = '1' } = req.query; const offset = (Math.max(1, Number(page)) - 1) * 20; const where = [`(reference_number LIKE @q OR customer_name LIKE @q)`]; const params = { q: `%${q}%`, limit: 20, offset }; if (status) { where.push('status=@status'); params.status = status; } if (branchId) { where.push('branch_id=@branchId'); params.branchId = branchId; } const clause = where.join(' AND '); const data = rows(`SELECT t.*, b.name AS branch_name FROM ${table} t LEFT JOIN branches b ON b.id=t.branch_id WHERE ${clause} ORDER BY t.created_at DESC LIMIT @limit OFFSET @offset`, params); const total = db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${clause}`).get(params).count; res.json({ data, total, page: Number(page) }); }; }
+function listRoute(table) { return (req, res) => { const { q = '', status = '', branchId = '', page = '1' } = req.query; const offset = (Math.max(1, Number(page)) - 1) * 20; const where = [`(reference_number LIKE @q OR customer_name LIKE @q)`]; const params = { q: `%${q}%`, limit: 20, offset }; if (status) { where.push('status=@status'); params.status = status; } if (branchId) { where.push('branch_id=@branchId'); params.branchId = branchId; } const clause = where.join(' AND '); const data = rows(`SELECT t.*, b.name AS branch_name FROM ${table} t LEFT JOIN branches b ON b.id=t.branch_id WHERE ${clause} ORDER BY t.created_at DESC, t.id DESC LIMIT @limit OFFSET @offset`, params); const total = db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${clause}`).get(params).count; res.json({ data, total, page: Number(page) }); }; }
 api.get('/admin/orders', auth, listRoute('customer_orders'));
 api.get('/admin/orders/:id', auth, (req, res) => {
   const order = db.prepare("SELECT o.*, b.name AS branch_name, b.address AS branch_address, COALESCE(o.whatsapp_conversation_id, c.id) AS conversation_id FROM customer_orders o LEFT JOIN branches b ON b.id=o.branch_id LEFT JOIN whatsapp_conversations c ON o.source='WHATSAPP' AND c.phone=o.customer_phone WHERE o.id=?").get(req.params.id);
@@ -794,6 +795,12 @@ api.post('/admin/integrations/llm-check', auth, async (_req, res) => {
 });
 
 // Admin WhatsApp Routes
+api.get('/admin/dashboard', auth, (req, res) => {
+  const month = req.query.month || new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7);
+  try { res.json(dashboardSummary(db, { month, source: req.query.source || 'ALL' })); }
+  catch (error) { res.status(400).json({ message: error.message }); }
+});
+
 api.get('/admin/whatsapp/conversations', auth, (req, res) => {
   const { state = '', page = '1' } = req.query;
   const offset = (Math.max(1, Number(page)) - 1) * 20;
@@ -805,7 +812,7 @@ api.get('/admin/whatsapp/conversations', auth, (req, res) => {
     params.state = state;
   }
 
-  query += ' ORDER BY last_message_at DESC LIMIT @limit OFFSET @offset';
+  query += ' ORDER BY last_activity_at DESC, id DESC LIMIT @limit OFFSET @offset';
   const data = db.prepare(query).all(params);
   const total = db.prepare('SELECT COUNT(*) as count FROM whatsapp_conversations' + (state ? ' WHERE state = @state' : '')).get(params).count;
 

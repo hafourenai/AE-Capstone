@@ -84,7 +84,7 @@ export class CatalogService {
   }
 
   async init() {
-    if (this.url) await this.sync();
+    if (this.url && this.importOnStart) await this.sync();
   }
 
   getStatus() {

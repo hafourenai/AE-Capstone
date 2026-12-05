@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalize } from './normalize.js';
+import { applyMenuRevision } from './services/menuRevision.js';
 
 export function openDatabase(filename) {
   fs.mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
@@ -335,6 +336,17 @@ export function openDatabase(filename) {
     })();
   }
 
+  // UI activity is separate from last_message_at used by bot session expiry.
+  if (!db.prepare('PRAGMA table_info(whatsapp_conversations)').all().some(c => c.name === 'last_activity_at')) {
+    db.exec(`ALTER TABLE whatsapp_conversations ADD COLUMN last_activity_at TEXT;
+      UPDATE whatsapp_conversations SET last_activity_at = COALESCE(
+        (SELECT MAX(created_at) FROM whatsapp_messages WHERE conversation_id=whatsapp_conversations.id), last_message_at, created_at);`);
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS wa_message_activity AFTER INSERT ON whatsapp_messages BEGIN
+    UPDATE whatsapp_conversations SET last_activity_at = MAX(COALESCE(last_activity_at, NEW.created_at), NEW.created_at) WHERE id=NEW.conversation_id;
+    END;
+    CREATE INDEX IF NOT EXISTS idx_wa_activity ON whatsapp_conversations(last_activity_at DESC, id DESC);`);
+  applyMenuRevision(db);
   return db;
 }
 

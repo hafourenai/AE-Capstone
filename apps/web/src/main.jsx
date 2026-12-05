@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
 import { Archive, ArrowUpDown, BrainCircuit, Check, CheckCircle2, Clock, Copy, Edit2, ExternalLink, Headphones, LayoutDashboard, LogOut, MapPin, MessageCircle, Minus, Package, Phone, Plus, PlusCircle, Power, RefreshCw, RotateCcw, Search, Send, Settings, ShieldCheck, ShoppingCart, Store, Trash2, Utensils, Wifi, X, XCircle } from 'lucide-react';
 import './style.css';
+import CorbelDashboard from './components/ui/corbel-sales-dashboard';
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1';
 const ORDER_STEPS = [
@@ -2026,7 +2027,7 @@ function BotEvaluation({ token, onError }) {
 function AdminSession({ token, onLogout }) {
   const [kind, setKind] = useState('dashboard');
   const [data, setData] = useState([]);
-  const [overview, setOverview] = useState({ orders: [], complaints: [], whatsapp: [] });
+  const [dashboardRevision, setDashboardRevision] = useState(0);
   const [health, setHealth] = useState(null);
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
@@ -2038,7 +2039,7 @@ function AdminSession({ token, onLogout }) {
   const [filterDatePreset, setFilterDatePreset] = useState('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [sortOrder, setSortOrder] = useState('ASC');
+  const [sortOrder, setSortOrder] = useState('DESC');
   const [loading, setLoading] = useState(false);
   const [statusNoteDraft, setStatusNoteDraft] = useState('');
   const [notifyCustomer, setNotifyCustomer] = useState(true);
@@ -2063,20 +2064,8 @@ function AdminSession({ token, onLogout }) {
     setLoading(true);
     setError('');
     if (kind === 'dashboard') {
-      Promise.all([
-        request('/admin/orders', { headers: { Authorization: `Bearer ${token}` } }),
-        request('/admin/complaints', { headers: { Authorization: `Bearer ${token}` } }),
-        request('/admin/whatsapp/conversations', { headers: { Authorization: `Bearer ${token}` } }),
-      ])
-        .then(([orders, complaints, whatsapp]) => {
-          if (sequence === loadSequence.current) setOverview({ orders: orders.data, complaints: complaints.data, whatsapp: whatsapp.data });
-        })
-        .catch(e => {
-          if (sequence !== loadSequence.current) return;
-          if (e.status === 401) onLogout();
-          else setError(e.message);
-        })
-        .finally(() => { if (sequence === loadSequence.current) setLoading(false); });
+      setDashboardRevision(value => value + 1);
+      setLoading(false);
       request('/admin/integrations/health', { headers: { Authorization: `Bearer ${token}` } })
         .then(value => { if (sequence === loadSequence.current) setHealth(value); })
         .catch(e => {
@@ -2112,11 +2101,12 @@ function AdminSession({ token, onLogout }) {
       const active = openDetailRef.current;
       if (
         (ev === 'order:updated' && active.kind === 'orders' && Number(payload?.id) === Number(active.id)) ||
-        (ev === 'complaint:updated' && active.kind === 'complaints' && Number(payload?.id) === Number(active.id))
+        (ev === 'complaint:updated' && active.kind === 'complaints' && Number(payload?.id) === Number(active.id)) ||
+        (ev.startsWith('whatsapp:') && active.kind === 'whatsapp' && Number(payload?.conversationId) === Number(active.id))
       ) {
-        request(`/admin/${active.kind}/${active.id}`, { headers: { Authorization: `Bearer ${token}` } })
+        request(active.kind === 'whatsapp' ? `/admin/whatsapp/conversations/${active.id}` : `/admin/${active.kind}/${active.id}`, { headers: { Authorization: `Bearer ${token}` } })
           .then((fresh) => {
-            if (openDetailRef.current.id === fresh.id) setDetail(fresh);
+            if (openDetailRef.current.kind === active.kind && openDetailRef.current.id === fresh.id) setDetail(fresh);
           })
           .catch(() => {});
       }
@@ -2146,7 +2136,7 @@ function AdminSession({ token, onLogout }) {
     setFilterDatePreset('ALL');
     setStartDate('');
     setEndDate('');
-    setSortOrder('ASC');
+    setSortOrder('DESC');
   };
 
   const statusOptions = kind === 'orders'
@@ -2264,13 +2254,13 @@ function AdminSession({ token, onLogout }) {
     }
     list.sort((a, b) => {
       const t = v => { if (!v) return 0; const d = new Date(v.includes('T') ? v : v.replace(' ', 'T') + 'Z'); return !isNaN(d.getTime()) ? d.getTime() : 0; };
-      return sortOrder === 'ASC' ? t(a.created_at) - t(b.created_at) : t(b.created_at) - t(a.created_at);
+      return sortOrder === 'ASC' ? t(a.created_at) - t(b.created_at) || a.id - b.id : t(b.created_at) - t(a.created_at) || b.id - a.id;
     });
     return list;
   }, [data, kind, filterStatus, filterBranch, filterDatePreset, startDate, endDate, sortOrder]);
 
-  const hasActiveFilters = filterStatus !== 'ALL' || filterBranch !== 'ALL' || filterDatePreset !== 'ALL' || startDate || endDate || sortOrder !== 'ASC';
-  const title = kind === 'dashboard' ? 'Ikhtisar' : kind === 'orders' ? 'Pesanan' : kind === 'complaints' ? 'Keluhan' : kind === 'settings' ? 'Pengaturan Bot' : kind === 'evaluation' ? 'Evaluasi Bot' : 'Percakapan WhatsApp';
+  const hasActiveFilters = filterStatus !== 'ALL' || filterBranch !== 'ALL' || filterDatePreset !== 'ALL' || startDate || endDate || sortOrder !== 'DESC';
+  const title = kind === 'dashboard' ? 'Dashboard' : kind === 'orders' ? 'Pesanan' : kind === 'complaints' ? 'Keluhan' : kind === 'settings' ? 'Pengaturan Bot' : kind === 'evaluation' ? 'Evaluasi Bot' : 'Percakapan WhatsApp';
   const newCount = data.filter(item => ['NEW', 'WAITING_ADMIN'].includes(item.status || item.state)).length;
   const activeCount = data.filter(item => ['CONFIRMED', 'PROCESSING', 'IN_REVIEW', 'IN_PROGRESS', 'ADMIN_ACTIVE'].includes(item.status || item.state)).length;
 
@@ -2284,7 +2274,7 @@ function AdminSession({ token, onLogout }) {
         </div>
         <nav>
           <button className={kind === 'dashboard' ? 'active' : ''} onClick={() => switchKind('dashboard')}>
-            <LayoutDashboard /> Ikhtisar
+            <LayoutDashboard /> Dashboard
           </button>
           <button className={kind === 'orders' ? 'active' : ''} onClick={() => switchKind('orders')}>
             <ShoppingCart /> Pesanan <i>{kind === 'orders' ? data.length : ''}</i>
@@ -2316,7 +2306,7 @@ function AdminSession({ token, onLogout }) {
         <header className="admin-topbar">
           <div className="admin-heading">
             <p className="eyebrow">DAPUR KOMANDO / {title.toUpperCase()}</p>
-            <h1>{kind === 'dashboard' ? 'Halo, Admin!' : title}</h1>
+            <h1>{title}</h1>
             <p>Pantau pesanan, keluhan, dan percakapan pelanggan secara real-time.</p>
           </div>
           <div className="admin-visual">
@@ -2327,26 +2317,7 @@ function AdminSession({ token, onLogout }) {
 
         {kind === 'settings' || kind === 'evaluation' ? null : kind === 'dashboard' ? (
           <>
-            <div className="metric-grid overview-metrics">
-              <article>
-                <ShoppingCart />
-                <small>Pesanan</small>
-                <strong>{overview.orders.length}</strong>
-                <span>{overview.orders.filter(x => x.status === 'NEW').length} pesanan baru</span>
-              </article>
-              <article>
-                <Headphones />
-                <small>Keluhan</small>
-                <strong>{overview.complaints.length}</strong>
-                <span>{overview.complaints.filter(x => x.status === 'NEW').length} perlu ditinjau</span>
-              </article>
-              <article>
-                <MessageCircle />
-                <small>WhatsApp</small>
-                <strong>{overview.whatsapp.length}</strong>
-                <span>{overview.whatsapp.filter(x => x.state === 'WAITING_ADMIN').length} menunggu admin</span>
-              </article>
-            </div>
+            <CorbelDashboard token={token} revision={dashboardRevision} request={request} onGo={switchKind} onLogout={onLogout} />
             <div className={`integration-status ${health?.waha === 'ONLINE' && !health?.degraded ? 'healthy' : 'degraded'}`}>
               <Wifi />
               <div>
@@ -2459,7 +2430,7 @@ function AdminSession({ token, onLogout }) {
                       <b>{x.customer_name || 'Pelanggan WhatsApp'}</b>
                       <small>
                         {kind !== 'whatsapp' ? (x.branch_name || 'Tanpa cabang') : (x.phone || 'Kontak WhatsApp')}
-                        {x.created_at && <span className="row-timestamp"> • {formatDateTime(x.created_at)}</span>}
+                        {(kind === 'whatsapp' ? x.last_activity_at || x.last_message_at || x.created_at : x.created_at) && <span className="row-timestamp"> • {formatDateTime(kind === 'whatsapp' ? x.last_activity_at || x.last_message_at || x.created_at : x.created_at)}</span>}
                       </small>
                     </span>
                     <em className={`status-badge status-${(x.status || x.state).toLowerCase()}`}>
@@ -2506,8 +2477,8 @@ function AdminSession({ token, onLogout }) {
                     )}
                     {detail.created_at && (
                       <div className="detail-timestamp">
-                        <small>Waktu Masuk</small>
-                        <span>{formatDateTime(detail.created_at)}</span>
+                        <small>{kind === 'whatsapp' ? 'Waktu Pesan Terakhir' : 'Waktu Masuk'}</small>
+                        <span>{formatDateTime(kind === 'whatsapp' ? detail.last_activity_at || detail.last_message_at || detail.created_at : detail.created_at)}</span>
                       </div>
                     )}
                   </div>
