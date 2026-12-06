@@ -1,3 +1,21 @@
+export function dashboardRangeReport(db, { startDate, endDate, source = 'ALL' }) {
+  const valid = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0,10) === value;
+  if (!valid(startDate) || !valid(endDate) || startDate > endDate) throw new Error('Rentang tanggal tidak valid');
+  if (!['ALL','WEB','WHATSAPP'].includes(source)) throw new Error('Sumber tidak valid');
+  const params={startDate,endDate,source};
+  const scope="(@source='ALL' OR source=@source)";
+  const within="date(created_at,'+7 hours') BETWEEN @startDate AND @endDate";
+  const stats=db.prepare(`SELECT COUNT(*) AS orders,COALESCE(SUM(CASE WHEN status IN ('NEW','CONFIRMED','PROCESSING') THEN total_amount ELSE 0 END),0) AS activeValue,COALESCE(SUM(CASE WHEN status='COMPLETED' THEN total_amount ELSE 0 END),0) AS revenue,COALESCE(SUM(status='COMPLETED'),0) AS completed,COALESCE(SUM(status='CANCELLED'),0) AS cancelled FROM customer_orders WHERE ${scope} AND ${within}`).get(params);
+  const orders=db.prepare(`SELECT id,reference_number AS reference,customer_name AS customer,customer_phone AS phone,status,source,total_amount AS total,created_at AS createdAt FROM customer_orders WHERE ${scope} AND ${within} ORDER BY created_at,id`).all(params);
+  const items=db.prepare(`SELECT i.order_id AS orderId,i.menu_name_snapshot AS menu,i.unit_price_snapshot AS unitPrice,i.quantity,i.subtotal FROM customer_order_items i JOIN customer_orders o ON o.id=i.order_id WHERE (@source='ALL' OR o.source=@source) AND date(o.created_at,'+7 hours') BETWEEN @startDate AND @endDate ORDER BY i.order_id,i.id`).all(params);
+  const byOrder=new Map(orders.map(order=>[order.id,{...order,items:[]} ]));
+  for(const item of items) byOrder.get(item.orderId)?.items.push(item);
+  const complaints=db.prepare(`SELECT reference_number AS reference,customer_name AS customer,customer_phone AS phone,description,status,source,created_at AS createdAt FROM customer_complaints WHERE ${scope} AND ${within} ORDER BY created_at`).all(params);
+  stats.units=items.reduce((sum,item)=>sum+item.quantity,0);
+  stats.complaints=complaints.length;
+  return {startDate,endDate,source,stats,orders:[...byOrder.values()],complaints};
+}
+
 // Calendar boundaries are WIB. Revenue is completed order value, not payment receipts.
 export function dashboardSummary(db, { month, source = 'ALL' }) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || Number(month.slice(0, 4)) < 2000 || Number(month.slice(0, 4)) > 9998) throw new Error('Periode tidak valid');

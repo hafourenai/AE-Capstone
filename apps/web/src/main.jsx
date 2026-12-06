@@ -5,6 +5,7 @@ import { Archive, ArrowUpDown, BrainCircuit, Check, CheckCircle2, Clock, Copy, E
 import './style.css';
 import CorbelDashboard from './components/ui/corbel-sales-dashboard';
 import './components/ui/admin-theme.css';
+import './components/ui/settings-theme.css';
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1';
 const ORDER_STEPS = [
@@ -1134,6 +1135,7 @@ function CatalogSettings({ token, onError }) {
   const [menuSearch, setMenuSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [purgingInactive, setPurgingInactive] = useState(false);
 
   // Modal for Add/Edit Menu
   const [menuModal, setMenuModal] = useState(null);
@@ -1287,6 +1289,19 @@ function CatalogSettings({ token, onError }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const removeInactiveMenus = async () => {
+    const inactive = menus.filter(menu => !menu.active);
+    if (!inactive.length) return;
+    if (!window.confirm(`Hapus permanen ${inactive.length} menu nonaktif?\n\n${inactive.map(menu => `• ${menu.name}`).join('\n')}\n\nData riwayat pesanan tetap tersimpan.`)) return;
+    try {
+      setPurgingInactive(true);
+      for (const menu of inactive) await request(`/admin/menus/${menu.id}`, {method:'DELETE',headers:{Authorization:`Bearer ${token}`}});
+      flash(`${inactive.length} menu nonaktif dihapus. Riwayat pesanan tetap tersimpan.`);
+      await load();
+    } catch(error) { onError(error.message); }
+    finally { setPurgingInactive(false); }
   };
 
   // Branch operations
@@ -1499,12 +1514,11 @@ function CatalogSettings({ token, onError }) {
         <section className="data-panel settings-panel">
           <div className="panel-heading settings-heading">
             <div>
-              <p className="eyebrow">DATABASE SQLITE</p>
+              <p className="eyebrow">KATALOG</p>
               <h2>Katalog Menu Restoran</h2>
+              <p className="catalog-summary">{menus.length} menu · {menus.filter(menu => menu.active).length} aktif</p>
             </div>
-            <button type="button" className="action-btn-primary" onClick={openAddMenu}>
-              <PlusCircle size={15} /> Tambah Menu Baru
-            </button>
+            <div className="catalog-heading-actions">{menus.some(menu=>!menu.active) && <button type="button" className="action-btn-danger" onClick={removeInactiveMenus} disabled={purgingInactive}>{purgingInactive ? 'Menghapus…' : `Hapus ${menus.filter(menu=>!menu.active).length} menu nonaktif`}</button>}<button type="button" className="action-btn-primary" onClick={openAddMenu}><PlusCircle size={15} /> Tambah Menu Baru</button></div>
           </div>
 
           <div className="menu-toolbar">
@@ -1575,10 +1589,10 @@ function CatalogSettings({ token, onError }) {
                             )}
                           </td>
                           <td><span className="category-badge">{menu.category || 'Lainnya'}</span></td>
-                          <td className="price-cell">{currency(menu.price)}</td>
+                          <td className="price-cell" data-label="Harga">{currency(menu.price)}</td>
                           <td>
                             <span className={`stock-badge ${menu.stock < 10 ? 'low' : ''}`}>
-                              {menu.stock}
+                              {menu.stock === 0 ? 'Habis' : menu.stock < 10 ? `${menu.stock} · Menipis` : menu.stock}
                             </span>
                           </td>
                           <td>

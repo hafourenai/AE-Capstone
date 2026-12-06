@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDatabase } from '../src/database.js';
-import { buildForecast, dashboardSummary } from '../src/services/dashboard.js';
+import { buildForecast, dashboardSummary, dashboardRangeReport } from '../src/services/dashboard.js';
 import { applyMenuRevision, JOELID_MENU } from '../src/services/menuRevision.js';
 import { CatalogService } from '../src/services/catalog.js';
 
@@ -16,7 +16,21 @@ function database(t) {
   return db;
 }
 
-test('dashboard aggregates beyond pagination and respects WIB, source, and completed value', t => {
+test('date range report aggregates orders, item details, and complaints with inclusive WIB days', t => {
+  const db=database(t);
+  const insert=db.prepare("INSERT INTO customer_orders(reference_number,customer_name,customer_phone,branch_id,total_amount,status,source,created_at) VALUES (?,'Test','6281','pusat',?,?,?,?)");
+  insert.run('IN','10000','COMPLETED','WEB','2026-12-01 17:00:00');
+  insert.run('OUT','10000','COMPLETED','WEB','2026-12-02 17:00:00');
+  const order=db.prepare("SELECT id FROM customer_orders WHERE reference_number='IN'").get().id;
+  db.prepare("INSERT INTO customer_order_items(order_id,menu_name_snapshot,unit_price_snapshot,quantity,subtotal) VALUES (?,'Nasi',5000,2,10000)").run(order);
+  db.prepare("INSERT INTO customer_complaints(reference_number,customer_name,customer_phone,description,status,source,created_at) VALUES ('C1','Test','6281','Keluhan','NEW','WEB','2026-12-01 18:00:00')").run();
+  const report=dashboardRangeReport(db,{startDate:'2026-12-02',endDate:'2026-12-02',source:'ALL'});
+  assert.equal(report.stats.orders,1);
+  assert.equal(report.orders[0].items[0].menu,'Nasi');
+  assert.equal(report.complaints.length,1);
+});
+
+test('dashboard aggregates beyond pagination and respects WIB, source, and completed value', t => { 
   const db = database(t);
   const insert = db.prepare("INSERT INTO customer_orders(reference_number,customer_name,customer_phone,branch_id,total_amount,status,source,created_at) VALUES (?,'Test','6281','pusat',?,?,?,?)");
   for(let i=0;i<25;i++) insert.run(`WEB-${i}`,10000,'COMPLETED','WEB','2026-11-30 18:00:00');

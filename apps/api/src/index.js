@@ -23,7 +23,7 @@ import { formatRupiah, TemplateStore } from './templates.js';
 import { StateStore } from './state.js';
 import { normalize } from './normalize.js';
 import { MessageLogger } from './logger.js';
-import { dashboardSummary } from './services/dashboard.js';
+import { dashboardSummary, dashboardRangeReport } from './services/dashboard.js';
 import {
   applyStatusUpdate,
   buildTrackingUrl,
@@ -798,6 +798,11 @@ api.post('/admin/integrations/llm-check', auth, async (_req, res) => {
 api.get('/admin/dashboard', auth, (req, res) => {
   const month = req.query.month || new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7);
   try { res.json(dashboardSummary(db, { month, source: req.query.source || 'ALL' })); }
+  catch (error) { res.status(400).json({ message: error.message }); }
+});
+
+api.get('/admin/dashboard/export', auth, (req, res) => {
+  try { res.json(dashboardRangeReport(db, { startDate: req.query.startDate, endDate: req.query.endDate, source: req.query.source || 'ALL' })); }
   catch (error) { res.status(400).json({ message: error.message }); }
 });
 
