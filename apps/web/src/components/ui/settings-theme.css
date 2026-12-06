@@ -88,8 +88,8 @@
 .confirm-overlay { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 20px; background: #09100db8; backdrop-filter: blur(5px); animation: confirm-fade .16s ease-out; }
 .confirm-dialog { --confirm-surface:#fffdf7; --confirm-ink:#17301f; --confirm-muted:#68746a; --confirm-line:#ded5bd; --confirm-raised:#f4f0e6; width:min(100%,440px); max-height:min(88vh,680px); overflow:auto; padding:30px; color:var(--confirm-ink); background:var(--confirm-surface); border:1px solid var(--confirm-line); border-radius:20px; box-shadow:0 28px 90px #0006; animation:confirm-rise .2s cubic-bezier(.2,.8,.2,1); }
 .admin-theme-dark .confirm-dialog { --confirm-surface:#222925; --confirm-ink:#f0f4ef; --confirm-muted:#b6c1b8; --confirm-line:#455149; --confirm-raised:#2d3530; }
-.confirm-heading { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:22px; }
-.admin-shell .confirm-dialog .confirm-close { display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; color:var(--confirm-muted); background:transparent; cursor:pointer; }
+.confirm-heading { position:relative; display:flex; align-items:flex-start; justify-content:center; margin-bottom:22px; }
+.admin-shell .confirm-dialog .confirm-close { position:absolute; top:0; right:0; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; color:var(--confirm-muted); background:transparent; cursor:pointer; }
 .admin-shell .confirm-dialog .confirm-close:hover { color:var(--confirm-ink); background:var(--confirm-raised); }
 .confirm-mark { width:52px; height:52px; display:grid; place-items:center; border:1px solid var(--confirm-line); border-radius:16px; color:#315f83; background:#e9f1f6; }
 .confirm-mark svg { display:block; margin:auto; }
