@@ -92,6 +92,7 @@
 .admin-shell .confirm-dialog .confirm-close { display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; color:var(--confirm-muted); background:transparent; cursor:pointer; }
 .admin-shell .confirm-dialog .confirm-close:hover { color:var(--confirm-ink); background:var(--confirm-raised); }
 .confirm-mark { width:52px; height:52px; display:grid; place-items:center; border:1px solid var(--confirm-line); border-radius:16px; color:#315f83; background:#e9f1f6; }
+.confirm-mark svg { display:block; margin:auto; }
 .confirm-mark.danger { color:#a82028; background:#fbe8e6; border-color:#efc8c4; }
 .admin-theme-dark .confirm-mark { color:#a8d4ed; background:#263944; border-color:#3d5d6d; }
 .admin-theme-dark .confirm-mark.danger { color:#ffb3ac; background:#432b2b; border-color:#70433f; }
