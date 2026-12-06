@@ -1,0 +1,140 @@
+- main [ref=f5e3]:
+  - generic [ref=f5e4]:
+    - complementary [ref=f5e5]:
+      - generic [ref=f5e6]:
+        - img "Logo Sambal Joelid" [ref=f5e7]
+        - generic [ref=f5e8]:
+          - generic [ref=f5e9]: Sambal Joelid
+          - generic [ref=f5e10]: Pusat Operasional
+      - navigation [ref=f5e11]:
+        - button "Dashboard" [ref=f5e12] [cursor=pointer]
+        - button "Pesanan" [ref=f5e18] [cursor=pointer]
+        - button "Keluhan" [ref=f5e25] [cursor=pointer]
+        - button "WhatsApp" [ref=f5e29] [cursor=pointer]
+        - button "Pengaturan" [ref=f5e33] [cursor=pointer]
+        - button "Evaluasi" [ref=f5e37] [cursor=pointer]
+      - generic "Tema admin" [ref=f5e49]:
+        - generic [ref=f5e50]: Tema tampilan
+        - group "Pilih tema" [ref=f5e51]:
+          - button "Tema terang" [ref=f5e52] [cursor=pointer]
+          - button "Ikuti tema sistem" [ref=f5e59] [cursor=pointer]
+          - button "Tema gelap" [pressed] [ref=f5e62] [cursor=pointer]
+      - generic [ref=f5e65]:
+        - text: Sistem online
+        - button "Keluar →" [ref=f5e67] [cursor=pointer]
+    - generic [ref=f5e68]:
+      - generic [ref=f5e69]:
+        - generic [ref=f5e70]:
+          - paragraph [ref=f5e71]: DAPUR KOMANDO / PENGATURAN BOT
+          - heading "Pengaturan Bot" [level=1] [ref=f5e72]
+          - paragraph [ref=f5e73]: Pantau pesanan, keluhan, dan percakapan pelanggan secara real-time.
+        - generic:
+          - generic "Logo Sambal Joelid"
+      - generic [ref=f5e74]:
+        - navigation "Navigasi Pengaturan" [ref=f5e75]:
+          - button "Katalog Menu 3" [ref=f5e76] [cursor=pointer]:
+            - text: Katalog Menu
+            - generic [ref=f5e80]: "3"
+          - button "Cabang Restoran 0" [ref=f5e81] [cursor=pointer]:
+            - text: Cabang Restoran
+            - generic [ref=f5e86]: "0"
+          - button "Info Usaha" [ref=f5e87] [cursor=pointer]
+          - button "Template Bot 0" [ref=f5e91] [cursor=pointer]:
+            - text: Template Bot
+            - generic [ref=f5e94]: "0"
+        - generic [ref=f5e95]:
+          - generic [ref=f5e96]:
+            - generic [ref=f5e97]:
+              - paragraph [ref=f5e98]: KATALOG
+              - heading "Katalog Menu Restoran" [level=2] [ref=f5e99]
+              - paragraph [ref=f5e100]: 3 menu · 2 aktif
+            - generic [ref=f5e101]:
+              - button "Hapus 1 menu nonaktif" [ref=f5e102] [cursor=pointer]
+              - button "Tambah Menu Baru" [ref=f5e103] [cursor=pointer]
+          - generic [ref=f5e106]:
+            - textbox "Cari nama menu, id, atau alias..." [ref=f5e111]
+            - combobox [ref=f5e112]:
+              - option "Semua Kategori (2)" [selected]
+              - option "Nasi"
+              - option "Lauk"
+            - combobox [ref=f5e113]:
+              - option "Semua Status" [selected]
+              - option "Aktif"
+              - option "Nonaktif"
+          - table [ref=f5e115]:
+            - rowgroup [ref=f5e116]:
+              - row [ref=f5e117]:
+                - columnheader "Menu & Deskripsi" [ref=f5e118]
+                - columnheader "Kategori" [ref=f5e119]
+                - columnheader "Harga" [ref=f5e120]
+                - columnheader "Stok" [ref=f5e121]
+                - columnheader "Status" [ref=f5e122]
+                - columnheader "Aksi" [ref=f5e123]
+            - rowgroup [ref=f5e124]:
+              - row [ref=f5e125]:
+                - cell "Nasi (1)" [ref=f5e126]:
+                  - text: Nasi
+                  - generic [ref=f5e127]: (1)
+              - row [ref=f5e128]:
+                - 'cell "Nasi Putih nasi Nasi putih hangat Alias: nasi" [ref=f5e129]':
+                  - generic [ref=f5e130]:
+                    - generic [ref=f5e131]: Nasi Putih
+                    - generic [ref=f5e132]: nasi
+                  - paragraph [ref=f5e133]: Nasi putih hangat
+                  - generic [ref=f5e134]:
+                    - generic [ref=f5e135]: "Alias:"
+                    - generic [ref=f5e136]: nasi
+                - cell "Nasi" [ref=f5e137]
+                - cell "Rp 5.000" [ref=f5e139]
+                - cell "20" [ref=f5e140]
+                - cell [ref=f5e142]:
+                  - button "Aktif" [ref=f5e143] [cursor=pointer]
+                - cell [ref=f5e144]:
+                  - generic [ref=f5e145]:
+                    - button "Edit Menu" [ref=f5e146] [cursor=pointer]
+                    - button "Hapus Permanen" [ref=f5e149] [cursor=pointer]
+              - row [ref=f5e153]:
+                - cell "Lauk (2)" [ref=f5e154]:
+                  - text: Lauk
+                  - generic [ref=f5e155]: (2)
+              - row [ref=f5e156]:
+                - 'cell "Ayam ayam Ayam goreng Alias: ayam goreng" [ref=f5e157]':
+                  - generic [ref=f5e158]:
+                    - generic [ref=f5e159]: Ayam
+                    - generic [ref=f5e160]: ayam
+                  - paragraph [ref=f5e161]: Ayam goreng
+                  - generic [ref=f5e162]:
+                    - generic [ref=f5e163]: "Alias:"
+                    - generic [ref=f5e164]: ayam goreng
+                - cell "Lauk" [ref=f5e165]
+                - cell "Rp 20.000" [ref=f5e167]
+                - cell "3 · Menipis" [ref=f5e168]
+                - cell [ref=f5e170]:
+                  - button "Aktif" [ref=f5e171] [cursor=pointer]
+                - cell [ref=f5e172]:
+                  - generic [ref=f5e173]:
+                    - button "Edit Menu" [ref=f5e174] [cursor=pointer]
+                    - button "Hapus Permanen" [ref=f5e177] [cursor=pointer]
+              - row [ref=f5e181]:
+                - cell "Tempe tempe" [ref=f5e182]:
+                  - generic [ref=f5e183]:
+                    - generic [ref=f5e184]: Tempe
+                    - generic [ref=f5e185]: tempe
+                - cell "Lauk" [ref=f5e186]
+                - cell "Rp 2.000" [ref=f5e188]
+                - cell "Habis" [ref=f5e189]
+                - cell [ref=f5e191]:
+                  - button "Nonaktif" [ref=f5e192] [cursor=pointer]
+                - cell [ref=f5e193]:
+                  - generic [ref=f5e194]:
+                    - button "Edit Menu" [ref=f5e195] [cursor=pointer]
+                    - button "Hapus Permanen" [ref=f5e198] [cursor=pointer]
+        - alertdialog [ref=f5e203]:
+          - button "Tutup konfirmasi" [ref=f5e209] [cursor=pointer]
+          - generic [ref=f5e213]:
+            - heading "Hapus menu Nasi Putih?" [level=2] [ref=f5e214]
+            - paragraph [ref=f5e215]: Menu ini akan dihapus permanen dari katalog. Tindakan ini tidak dapat dibatalkan.
+            - paragraph [ref=f5e220]: Snapshot pada riwayat pesanan lama tetap tersimpan dan tidak akan berubah.
+          - generic [ref=f5e221]:
+            - button "Batal" [active] [ref=f5e222] [cursor=pointer]
+            - button "Hapus menu" [ref=f5e223] [cursor=pointer]
