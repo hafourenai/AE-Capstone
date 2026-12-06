@@ -1120,6 +1120,17 @@ function SourceBadge({ source }) {
 
 // ─────────────────────── Admin: katalog & pengaturan ────────────────────────
 
+function ConfirmDialog({confirm, onClose, busy}) {
+  useEffect(() => {
+    if (!confirm) return;
+    const onKeyDown = event => { if (event.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirm, busy, onClose]);
+  if (!confirm) return null;
+  return <div className="confirm-overlay" onMouseDown={event=>{if(event.target===event.currentTarget&&!busy)onClose();}}><section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-description"><div className={`confirm-mark ${confirm.tone==='danger'?'danger':''}`}>{confirm.tone==='danger'?<Trash2 size={21}/>:<XCircle size={21}/>}</div><div className="confirm-copy"><span className="confirm-eyebrow">KONFIRMASI TINDAKAN</span><h2 id="confirm-title">{confirm.title}</h2><p id="confirm-description">{confirm.message}</p>{confirm.items?.length>0&&<ul className="confirm-items">{confirm.items.map(item=><li key={item}>{item}</li>)}</ul>}{confirm.note&&<p className="confirm-note">{confirm.note}</p>}</div><footer><button type="button" className="confirm-cancel" disabled={busy} onClick={onClose}>Batal</button><button type="button" className={`confirm-submit ${confirm.tone==='danger'?'danger':''}`} disabled={busy} onClick={confirm.onConfirm}>{busy?'Memproses…':confirm.actionLabel||'Lanjutkan'}</button></footer></section></div>;
+}
+
 function CatalogSettings({ token, onError }) {
   const [tab, setTab] = useState('menu');
   const [menus, setMenus] = useState([]);
@@ -1136,6 +1147,7 @@ function CatalogSettings({ token, onError }) {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [purgingInactive, setPurgingInactive] = useState(false);
+  const [confirmation, setConfirmation] = useState(null);
 
   // Modal for Add/Edit Menu
   const [menuModal, setMenuModal] = useState(null);
@@ -1255,24 +1267,7 @@ function CatalogSettings({ token, onError }) {
     }
   };
 
-  const handleDeleteMenu = async (menu) => {
-    if (!window.confirm(`Yakin ingin menghapus permanen menu "${menu.name}"?\nData riwayat pesanan terdahulu akan tetap aman.`)) {
-      return;
-    }
-    try {
-      setSaving(true);
-      await request(`/admin/menus/${menu.id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      flash(`Menu "${menu.name}" berhasil dihapus permanen.`);
-      await load();
-    } catch (error) {
-      onError(error.message);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const handleDeleteMenu = menu => setConfirmation({tone:'danger',title:`Hapus menu ${menu.name}?`,message:'Menu ini akan dihapus permanen dari katalog.',note:'Snapshot pada riwayat pesanan lama tetap tersimpan dan tidak akan berubah.',actionLabel:'Hapus menu',onConfirm:async()=>{setSaving(true);try{await request(`/admin/menus/${menu.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${token}`}});flash(`Menu "${menu.name}" berhasil dihapus permanen.`);setConfirmation(null);await load();}catch(error){onError(error.message);}finally{setSaving(false);}}});
 
   const toggleMenuActive = async (menu) => {
     try {
@@ -1291,17 +1286,10 @@ function CatalogSettings({ token, onError }) {
     }
   };
 
-  const removeInactiveMenus = async () => {
+  const removeInactiveMenus = () => {
     const inactive = menus.filter(menu => !menu.active);
     if (!inactive.length) return;
-    if (!window.confirm(`Hapus permanen ${inactive.length} menu nonaktif?\n\n${inactive.map(menu => `• ${menu.name}`).join('\n')}\n\nData riwayat pesanan tetap tersimpan.`)) return;
-    try {
-      setPurgingInactive(true);
-      for (const menu of inactive) await request(`/admin/menus/${menu.id}`, {method:'DELETE',headers:{Authorization:`Bearer ${token}`}});
-      flash(`${inactive.length} menu nonaktif dihapus. Riwayat pesanan tetap tersimpan.`);
-      await load();
-    } catch(error) { onError(error.message); }
-    finally { setPurgingInactive(false); }
+    setConfirmation({tone:'danger',title:`Hapus ${inactive.length} menu nonaktif?`,message:'Menu berikut akan dihapus permanen dari katalog.',items:inactive.map(menu=>menu.name),note:'Snapshot pada riwayat pesanan akan tetap aman.',actionLabel:`Hapus ${inactive.length} menu`,onConfirm:async()=>{try{setPurgingInactive(true);for(const menu of inactive)await request(`/admin/menus/${menu.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${token}`}});flash(`${inactive.length} menu nonaktif dihapus. Riwayat pesanan tetap tersimpan.`);setConfirmation(null);await load();}catch(error){onError(error.message);}finally{setPurgingInactive(false);}}});
   };
 
   // Branch operations
@@ -1375,28 +1363,7 @@ function CatalogSettings({ token, onError }) {
     }
   };
 
-  const handleDeleteBranch = async (branch) => {
-    if (!window.confirm(`Yakin ingin menghapus cabang "${branch.name}"?`)) {
-      return;
-    }
-    try {
-      setSaving(true);
-      const res = await request(`/admin/branches/${branch.id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res?.archived) {
-        flash(`Cabang "${branch.name}" dinonaktifkan karena memiliki riwayat data.`);
-      } else {
-        flash(`Cabang "${branch.name}" berhasil dihapus.`);
-      }
-      await load();
-    } catch (error) {
-      onError(error.message);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const handleDeleteBranch = branch => setConfirmation({tone:'danger',title:`Hapus cabang ${branch.name}?`,message:'Cabang ini akan dihapus jika belum memiliki riwayat transaksi.',note:'Jika sudah memiliki riwayat, cabang akan diarsipkan agar catatan transaksi tetap aman.',actionLabel:'Hapus cabang',onConfirm:async()=>{try{setSaving(true);const res=await request(`/admin/branches/${branch.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${token}`}});flash(res?.archived?`Cabang "${branch.name}" dinonaktifkan karena memiliki riwayat data.`:`Cabang "${branch.name}" berhasil dihapus.`);setConfirmation(null);await load();}catch(error){onError(error.message);}finally{setSaving(false);}}});
 
   // Settings & Templates operations
   const saveSettings = async (event) => {
@@ -1878,6 +1845,7 @@ function CatalogSettings({ token, onError }) {
       )}
 
       {/* Tab 4: Template Bot */}
+      <ConfirmDialog confirm={confirmation} onClose={()=>setConfirmation(null)} busy={saving||purgingInactive} />
       {tab === 'templates' && (
         <section className="data-panel settings-panel">
           <div className="panel-heading settings-heading">
@@ -1943,6 +1911,7 @@ function BotEvaluation({ token, onError }) {
   const [form, setForm] = useState({ intent: 'pesan', menuId: '', qty: 1 });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [confirmation, setConfirmation] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -1986,16 +1955,7 @@ function BotEvaluation({ token, onError }) {
     } catch (error) { onError(error.message); } finally { setSaving(false); }
   };
 
-  const remove = async item => {
-    if (!window.confirm(`Hapus permanen pesan “${item.raw}”? Data ini tidak akan dipakai untuk pembelajaran.`)) return;
-    try {
-      setSaving(true);
-      await request(`/admin/failed-messages/${item.id}`, { method: 'DELETE', headers });
-      if (editing?.id === item.id) setEditing(null);
-      flash('Pesan dihapus permanen.');
-      await load();
-    } catch (error) { onError(error.message); } finally { setSaving(false); }
-  };
+  const remove = item => setConfirmation({tone:'danger',title:'Hapus pesan ini?',message:`Pesan “${item.raw}” akan dihapus permanen.`,note:'Pesan ini tidak akan digunakan untuk pembelajaran bot.',actionLabel:'Hapus pesan',onConfirm:async()=>{try{setSaving(true);await request(`/admin/failed-messages/${item.id}`,{method:'DELETE',headers});if(editing?.id===item.id)setEditing(null);flash('Pesan dihapus permanen.');setConfirmation(null);await load();}catch(error){onError(error.message);}finally{setSaving(false);}}});
 
   return (
     <div className="evaluation-stack">
@@ -2031,6 +1991,7 @@ function BotEvaluation({ token, onError }) {
         </div>
       </section>
 
+      <ConfirmDialog confirm={confirmation} onClose={()=>setConfirmation(null)} busy={saving} />
       <section className="data-panel settings-panel learned-panel">
         <div className="panel-heading"><div><p className="eyebrow">MEMORI BOT</p><h2>Pelajaran aktif</h2></div><span>{learned.length} contoh</span></div>
         <div className="settings-rows">{learned.slice(0, 20).map(item => <div className="settings-row" key={item.id}><div className="settings-row-head"><b>“{item.phrase_raw}”</b><small>{item.intent}</small></div>{item.items.length > 0 && <p className="field-help">{item.items.map(entry => `${entry.qty}× ${entry.menu}`).join(', ')}</p>}</div>)}{!learned.length && <p className="field-help settings-row">Belum ada pelajaran aktif.</p>}</div>
