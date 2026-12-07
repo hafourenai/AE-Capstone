@@ -5,7 +5,7 @@
   --settings-positive: #176334;
   --settings-danger-bg: #fbe8e6;
   --settings-danger: #a82028;
-  --settings-primary: #173d2b;
+  --settings-primary: #a82028;
   --settings-on-primary: #fff;
 }
 .admin-theme-dark .settings-stack {
@@ -21,7 +21,7 @@
   --settings-positive: #9be2ad;
   --settings-danger-bg: #432b2b;
   --settings-danger: #ffb3ac;
-  --settings-primary: #f4cc32;
+  --settings-primary: #f4b5ac;
   --settings-on-primary: #381511;
 }
 .admin-shell .settings-stack .settings-panel,
@@ -76,7 +76,7 @@
 .admin-shell .settings-stack button.action-btn-danger:not(.primary-action):not(.danger-action):not(.active) { color: var(--settings-danger); }
 .admin-shell .settings-stack .settings-heading { border-bottom: 0; }
 .admin-shell .settings-stack .action-btn-primary:hover { filter: brightness(.92); }
-.admin-shell .settings-stack .action-btn-danger { min-height: 44px; padding: 9px 14px; background: transparent; color: var(--settings-danger); border: 1px solid var(--admin-line); border-radius: 7px; font: inherit; font-size: 13px; cursor: pointer; }
+.admin-shell .settings-stack .action-btn-danger { min-height: 44px; padding: 9px 14px; background: transparent; color: var(--settings-danger); border: 1px solid var(--admin-line); border-radius: 7px; font: inherit; font-size: 12px; cursor: pointer; }
 .admin-shell .settings-stack button:disabled { opacity: .55; cursor: not-allowed; }
 .admin-shell .settings-stack .modal-overlay { background: #080d0bb8; backdrop-filter: none; }
 .admin-shell .settings-stack :is(.modal-header,.modal-actions,.branch-card-actions) { border-color: var(--admin-line); }
@@ -86,15 +86,15 @@
 .admin-shell .settings-stack input[type=checkbox] { accent-color: var(--admin-accent); }
 .admin-shell .settings-stack .close-btn { width: 40px; height: 40px; }
 .confirm-overlay { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 20px; background: #09100db8; backdrop-filter: blur(5px); animation: confirm-fade .16s ease-out; }
-.confirm-dialog { --confirm-surface:#fffefa; --confirm-ink:#242923; --confirm-muted:#626b61; --confirm-line:#e4e1d7; --confirm-raised:#f1efe8; width:min(100%,440px); max-height:min(88vh,680px); overflow:auto; padding:28px; color:var(--confirm-ink); background:var(--confirm-surface); border:1px solid var(--confirm-line); border-radius:10px; box-shadow:0 12px 34px #0003; animation:confirm-rise .2s cubic-bezier(.2,.8,.2,1); }
-.admin-theme-dark .confirm-dialog { --confirm-surface:#202622; --confirm-ink:#f0f2ed; --confirm-muted:#b1b9b1; --confirm-line:#3b453e; --confirm-raised:#2a332c; }
+.confirm-dialog { --confirm-surface:#fffdf7; --confirm-ink:#17301f; --confirm-muted:#68746a; --confirm-line:#ded5bd; --confirm-raised:#f4f0e6; width:min(100%,440px); max-height:min(88vh,680px); overflow:auto; padding:30px; color:var(--confirm-ink); background:var(--confirm-surface); border:1px solid var(--confirm-line); border-radius:20px; box-shadow:0 28px 90px #0006; animation:confirm-rise .2s cubic-bezier(.2,.8,.2,1); }
+.admin-theme-dark .confirm-dialog { --confirm-surface:#222925; --confirm-ink:#f0f4ef; --confirm-muted:#b6c1b8; --confirm-line:#455149; --confirm-raised:#2d3530; }
 .confirm-heading { position:relative; display:flex; align-items:flex-start; justify-content:center; margin-bottom:22px; }
 .admin-shell .confirm-dialog .confirm-close { position:absolute; top:0; right:0; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; color:var(--confirm-muted); background:transparent; cursor:pointer; }
 .admin-shell .confirm-dialog .confirm-close:hover { color:var(--confirm-ink); background:var(--confirm-raised); }
 .confirm-mark { width:52px; height:52px; display:grid; place-items:center; border:1px solid var(--confirm-line); border-radius:16px; color:#315f83; background:#e9f1f6; }
 .confirm-mark svg { display:block; margin:auto; }
 .confirm-mark.danger { color:#a82028; background:#fbe8e6; border-color:#efc8c4; }
-.admin-theme-dark .confirm-mark { color:#a9d5ae; background:#25362a; border-color:#3b5940; }
+.admin-theme-dark .confirm-mark { color:#a8d4ed; background:#263944; border-color:#3d5d6d; }
 .admin-theme-dark .confirm-mark.danger { color:#ffb3ac; background:#432b2b; border-color:#70433f; }
 .confirm-copy { min-width:0; }
 .admin-shell .confirm-dialog .confirm-copy h2 { margin:0 0 12px; color:var(--confirm-ink); font-family:inherit; font-size:22px; font-weight:650; letter-spacing:-.7px; line-height:1.3; overflow-wrap:anywhere; }
@@ -104,9 +104,9 @@
 .admin-shell .confirm-dialog .confirm-note p { margin:0; color:var(--confirm-muted); font-size:11px; line-height:1.6; }
 .confirm-items { max-height:160px; overflow:auto; display:grid; gap:5px; margin:12px 0 0; padding:12px 12px 12px 30px; border:1px solid var(--confirm-line); border-radius:8px; color:var(--confirm-ink); background:var(--confirm-raised); font-size:12px; }
 .confirm-dialog footer { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:28px; }
-.admin-shell .confirm-dialog footer button { display:flex; align-items:center; justify-content:center; min-height:46px; padding:10px 14px; border:1px solid var(--confirm-line); border-radius:7px; color:var(--confirm-ink); background:transparent; font:inherit; font-size:13px; font-weight:650; cursor:pointer; transition:background .15s,border-color .15s; }
+.admin-shell .confirm-dialog footer button { display:flex; align-items:center; justify-content:center; min-height:46px; padding:10px 14px; border:1px solid var(--confirm-line); border-radius:10px; color:var(--confirm-ink); background:transparent; font:inherit; font-size:12px; font-weight:650; cursor:pointer; transition:background .15s,border-color .15s; }
 .admin-shell .confirm-dialog footer .confirm-cancel:hover { background:var(--confirm-raised); }
-.admin-shell .confirm-dialog footer .confirm-submit { color:#fff; background:#173d2b; border-color:#173d2b; }
+.admin-shell .confirm-dialog footer .confirm-submit { color:#fff; background:#315f83; border-color:#315f83; }
 .admin-shell .confirm-dialog footer .confirm-submit.danger { color:#fff; background:#b52c35; border-color:#b52c35; }
 .admin-shell .confirm-dialog footer .confirm-submit.danger:hover { background:#99232c; border-color:#99232c; }
 .admin-shell .confirm-dialog button:focus-visible { outline:2px solid var(--confirm-muted); outline-offset:3px; }

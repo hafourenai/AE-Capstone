@@ -6,7 +6,6 @@ import './style.css';
 import CorbelDashboard from './components/ui/corbel-sales-dashboard';
 import './components/ui/admin-theme.css';
 import './components/ui/settings-theme.css';
-import './components/ui/admin-redesign.css';
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1';
 const ORDER_STEPS = [
