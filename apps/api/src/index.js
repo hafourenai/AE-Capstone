@@ -797,12 +797,12 @@ api.post('/admin/integrations/llm-check', auth, async (_req, res) => {
 // Admin WhatsApp Routes
 api.get('/admin/dashboard', auth, (req, res) => {
   const month = req.query.month || new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7);
-  try { res.json(dashboardSummary(db, { month, source: req.query.source || 'ALL' })); }
+  try { res.json(dashboardSummary(db, { month, source: req.query.source || 'ALL', branchId: req.query.branchId || 'ALL' })); }
   catch (error) { res.status(400).json({ message: error.message }); }
 });
 
 api.get('/admin/dashboard/export', auth, (req, res) => {
-  try { res.json(dashboardRangeReport(db, { startDate: req.query.startDate, endDate: req.query.endDate, source: req.query.source || 'ALL' })); }
+  try { res.json(dashboardRangeReport(db, { startDate: req.query.startDate, endDate: req.query.endDate, source: req.query.source || 'ALL', branchId: req.query.branchId || 'ALL' })); }
   catch (error) { res.status(400).json({ message: error.message }); }
 });
 

@@ -1,27 +1,32 @@
-export function dashboardRangeReport(db, { startDate, endDate, source = 'ALL' }) {
+export function dashboardRangeReport(db, { startDate, endDate, source = 'ALL', branchId = 'ALL' }) {
   const valid = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0,10) === value;
   if (!valid(startDate) || !valid(endDate) || startDate > endDate) throw new Error('Rentang tanggal tidak valid');
   if (!['ALL','WEB','WHATSAPP'].includes(source)) throw new Error('Sumber tidak valid');
-  const params={startDate,endDate,source};
-  const scope="(@source='ALL' OR source=@source)";
+  if (branchId !== 'ALL' && !db.prepare('SELECT 1 FROM branches WHERE id=?').get(branchId)) throw new Error('Cabang tidak valid');
+  const params={startDate,endDate,source,branchId};
+  const scope="(@source='ALL' OR source=@source) AND (@branchId='ALL' OR branch_id=@branchId)";
   const within="date(created_at,'+7 hours') BETWEEN @startDate AND @endDate";
+  const branchName = branchId === 'ALL' ? 'Semua cabang' : db.prepare('SELECT name FROM branches WHERE id=?').get(branchId)?.name || 'Tanpa cabang';
   const stats=db.prepare(`SELECT COUNT(*) AS orders,COALESCE(SUM(CASE WHEN status IN ('NEW','CONFIRMED','PROCESSING') THEN total_amount ELSE 0 END),0) AS activeValue,COALESCE(SUM(CASE WHEN status='COMPLETED' THEN total_amount ELSE 0 END),0) AS revenue,COALESCE(SUM(status='COMPLETED'),0) AS completed,COALESCE(SUM(status='CANCELLED'),0) AS cancelled FROM customer_orders WHERE ${scope} AND ${within}`).get(params);
-  const orders=db.prepare(`SELECT id,reference_number AS reference,customer_name AS customer,customer_phone AS phone,status,source,total_amount AS total,created_at AS createdAt FROM customer_orders WHERE ${scope} AND ${within} ORDER BY created_at,id`).all(params);
-  const items=db.prepare(`SELECT i.order_id AS orderId,i.menu_name_snapshot AS menu,i.unit_price_snapshot AS unitPrice,i.quantity,i.subtotal FROM customer_order_items i JOIN customer_orders o ON o.id=i.order_id WHERE (@source='ALL' OR o.source=@source) AND date(o.created_at,'+7 hours') BETWEEN @startDate AND @endDate ORDER BY i.order_id,i.id`).all(params);
+  stats.units=0; stats.complaints=0;
+  const orders=db.prepare(`SELECT o.id,o.reference_number AS reference,o.customer_name AS customer,o.customer_phone AS phone,o.status,o.source,o.branch_id AS branchId,b.name AS branchName,o.total_amount AS total,o.created_at AS createdAt FROM customer_orders o LEFT JOIN branches b ON b.id=o.branch_id WHERE (@source='ALL' OR o.source=@source) AND (@branchId='ALL' OR o.branch_id=@branchId) AND date(o.created_at,'+7 hours') BETWEEN @startDate AND @endDate ORDER BY o.created_at,o.id`).all(params);
+  const items=db.prepare(`SELECT i.order_id AS orderId,i.menu_name_snapshot AS menu,i.unit_price_snapshot AS unitPrice,i.quantity,i.subtotal FROM customer_order_items i JOIN customer_orders o ON o.id=i.order_id WHERE (@source='ALL' OR o.source=@source) AND (@branchId='ALL' OR o.branch_id=@branchId) AND date(o.created_at,'+7 hours') BETWEEN @startDate AND @endDate ORDER BY i.order_id,i.id`).all(params);
   const byOrder=new Map(orders.map(order=>[order.id,{...order,items:[]} ]));
   for(const item of items) byOrder.get(item.orderId)?.items.push(item);
-  const complaints=db.prepare(`SELECT reference_number AS reference,customer_name AS customer,customer_phone AS phone,description,status,source,created_at AS createdAt FROM customer_complaints WHERE ${scope} AND ${within} ORDER BY created_at`).all(params);
+  const complaints=db.prepare(`SELECT reference_number AS reference,customer_name AS customer,customer_phone AS phone,description,status,source,created_at AS createdAt FROM customer_complaints WHERE (@source='ALL' OR source=@source) AND (@branchId='ALL' OR branch_id=@branchId) AND date(created_at,'+7 hours') BETWEEN @startDate AND @endDate ORDER BY created_at`).all(params);
+  stats.complaints=complaints.length;
   stats.units=items.reduce((sum,item)=>sum+(byOrder.get(item.orderId)?.status==='COMPLETED' ? item.quantity : 0),0);
   stats.complaints=complaints.length;
-  return {startDate,endDate,source,stats,orders:[...byOrder.values()],complaints};
+  return {startDate,endDate,source,branchId,branchName,stats,orders:[...byOrder.values()],complaints};
 }
 
 // Calendar boundaries are WIB. Revenue is completed order value, not payment receipts.
-export function dashboardSummary(db, { month, source = 'ALL' }) {
+export function dashboardSummary(db, { month, source = 'ALL', branchId = 'ALL' }) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || Number(month.slice(0, 4)) < 2000 || Number(month.slice(0, 4)) > 9998) throw new Error('Periode tidak valid');
   if (!['ALL', 'WEB', 'WHATSAPP'].includes(source)) throw new Error('Sumber tidak valid');
-  const params = { month, source };
-  const scope = "(@source = 'ALL' OR source = @source)";
+  if (branchId !== 'ALL' && !db.prepare('SELECT 1 FROM branches WHERE id=?').get(branchId)) throw new Error('Cabang tidak valid');
+  const params = { month, source, branchId };
+  const scope = "(@source = 'ALL' OR source = @source) AND (@branchId = 'ALL' OR branch_id = @branchId)";
   const period = "strftime('%Y-%m', created_at, '+7 hours') = @month";
   const stats = db.prepare(`SELECT COUNT(*) AS orders,
     COALESCE(SUM(CASE WHEN status IN ('NEW','CONFIRMED','PROCESSING') THEN total_amount ELSE 0 END),0) AS activeValue,
@@ -29,11 +34,12 @@ export function dashboardSummary(db, { month, source = 'ALL' }) {
     COALESCE(SUM(status = 'COMPLETED'),0) AS completed,
     COALESCE(SUM(status = 'CANCELLED'),0) AS cancelled
     FROM customer_orders WHERE ${scope} AND ${period}`).get(params);
-  stats.units = db.prepare(`SELECT COALESCE(SUM(i.quantity),0) AS n FROM customer_order_items i JOIN customer_orders o ON o.id=i.order_id WHERE ${scope} AND strftime('%Y-%m', o.created_at, '+7 hours') = @month AND o.status='COMPLETED'`).get(params).n;
+  stats.units = db.prepare(`SELECT COALESCE(SUM(i.quantity),0) AS n FROM customer_order_items i JOIN customer_orders o ON o.id=i.order_id WHERE (@source='ALL' OR o.source=@source) AND (@branchId='ALL' OR o.branch_id=@branchId) AND strftime('%Y-%m', o.created_at, '+7 hours') = @month AND o.status='COMPLETED'`).get(params).n;
   stats.complaints = db.prepare(`SELECT COUNT(*) AS n FROM customer_complaints WHERE ${scope} AND ${period}`).get(params).n;
   const monthly = db.prepare(`SELECT strftime('%m',created_at,'+7 hours') AS month, COUNT(*) AS orders,
     COALESCE(SUM(CASE WHEN status='COMPLETED' THEN total_amount ELSE 0 END),0) AS revenue
     FROM customer_orders WHERE ${scope} AND strftime('%Y',created_at,'+7 hours')=substr(@month,1,4) GROUP BY month`).all(params);
+  const branches = branchId === 'ALL' ? db.prepare(`SELECT b.id,b.name,COUNT(o.id) AS orders,COALESCE(SUM(CASE WHEN o.status='COMPLETED' THEN o.total_amount ELSE 0 END),0) AS revenue FROM branches b LEFT JOIN customer_orders o ON o.branch_id=b.id AND (@source='ALL' OR o.source=@source) AND strftime('%Y-%m',o.created_at,'+7 hours')=@month WHERE b.active=1 GROUP BY b.id,b.name ORDER BY b.name`).all(params) : [];
   const heat = db.prepare(`SELECT (CAST(strftime('%w',created_at,'+7 hours') AS INTEGER)+6)%7 AS day,
     CAST(strftime('%H',created_at,'+7 hours') AS INTEGER)/6 AS slot, COUNT(*) AS count
     FROM customer_orders WHERE ${scope} AND ${period} GROUP BY day,slot`).all(params);
@@ -56,7 +62,7 @@ export function dashboardSummary(db, { month, source = 'ALL' }) {
   const series=[];
   for(let d=new Date(start);d<=end;d.setUTCDate(d.getUTCDate()+1)) { const key=d.toISOString().slice(0,10); series.push({day:key,...(daily.get(key)||{orders:0,completedValue:0})}); }
   const forecast=buildForecast(series, { historyComplete });
-  return { month, source, stats, monthly, heat, channels, generatedAt: new Date().toISOString(), forecast };
+  return { month, source, branchId, stats, monthly, heat, channels, branches, generatedAt: new Date().toISOString(), forecast };
 }
 
 // Only emits estimates if we have enough calendar history. Weekly seasonal-naive forecast

@@ -100,7 +100,8 @@ form > button, .success button { background: #211813; color: #fffaf0; border: 0;
 .detail-timestamp span { color: #064d2b; font-size: .72rem; font-weight: 500; }
 .table-head, .row { display: grid; grid-template-columns: minmax(130px, .8fr) minmax(180px, 1.2fr) minmax(130px, .7fr); align-items: center; gap: 16px; }
 .table-head { padding: 11px 24px; color: #827b77; background: #faf9f8; border-bottom: 1px solid #ebe8e6; font-size: .64rem; text-transform: uppercase; letter-spacing: .08em; }
-.table { max-height: 520px; overflow: auto; }
+.table { max-height: 520px; min-height: 260px; overflow: auto; display: flex; flex-direction: column; }
+.table > .empty-state { flex: 1; width: 100%; }
 .row { width: 100%; padding: 16px 24px; border: 0; border-bottom: 1px solid #eeebe9; background: #fff; color: inherit; text-align: left; transition: .15s ease; }
 .row:hover, .row.selected { background: #fff7f5; box-shadow: inset 3px 0 #bd1018; }
 .row b { font-size: .75rem; }

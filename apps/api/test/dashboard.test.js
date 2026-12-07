@@ -28,6 +28,8 @@ test('date range report aggregates orders, item details, and complaints with inc
   assert.equal(report.stats.orders,1);
   assert.equal(report.orders[0].items[0].menu,'Nasi');
   assert.equal(report.complaints.length,1);
+  assert.equal(report.stats.complaints,1);
+  assert.equal(report.orders[0].branchName,'Cabang Pusat');
 });
 
 test('date range report counts sold units from completed orders only', t => {

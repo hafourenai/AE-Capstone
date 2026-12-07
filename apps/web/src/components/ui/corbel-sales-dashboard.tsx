@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import './dashboard.css';
 
 type Summary = {
-  month: string; source: string; generatedAt: string;
+  month: string; source: string; generatedAt: string; branches?: { id: string; name: string; orders: number; revenue: number }[];
   stats: { orders: number; activeValue: number; revenue: number; completed: number; cancelled: number; units: number; complaints: number };
   monthly: { month: string; orders: number; revenue: number }[];
   heat: { day: number; slot: number; count: number }[];
@@ -29,10 +29,10 @@ const wibDate = (value: string) => {
 };
 type ExcelCell = { value: string|number; style?: number; text?: boolean };
 const excelCol = (index: number) => { let name=''; for(let n=index+1;n;n=Math.floor((n-1)/26)) name=String.fromCharCode(65+(n-1)%26)+name; return name; };
-function worksheetXml(rows: ExcelCell[][], widths: number[], filterRow?: number) {
+function worksheetXml(rows: ExcelCell[][], widths: number[], filterRow?: number, merges: string[] = []) {
   const rowXml=rows.map((row,rowIndex)=>`<row r="${rowIndex+1}">${row.map((cell,colIndex)=>{const ref=`${excelCol(colIndex)}${rowIndex+1}`,style=cell.style===undefined?'':` s="${cell.style}"`;return typeof cell.value==='number'&&!cell.text?`<c r="${ref}"${style}><v>${cell.value}</v></c>`:`<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${xmlEscape(cell.value)}</t></is></c>`;}).join('')}</row>`).join('');
   const lastCol=excelCol(Math.max(0,...rows.map(row=>row.length-1)));
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${filterRow||1}" topLeftCell="A${(filterRow||1)+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${rowXml}</sheetData>${filterRow?`<autoFilter ref="A${filterRow}:${lastCol}${Math.max(filterRow,rows.length)}"/>`:''}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${filterRow||1}" topLeftCell="A${(filterRow||1)+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${rowXml}</sheetData>${filterRow?`<autoFilter ref="A${filterRow}:${lastCol}${Math.max(filterRow,rows.length)}"/>`:''}${merges.length?`<mergeCells count="${merges.length}">${merges.map(ref=>`<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`:''}</worksheet>`;
 }
 async function createReportWorkbook(report: any, generatedAt: string) {
   const zip=new JSZip();
@@ -43,6 +43,7 @@ async function createReportWorkbook(report: any, generatedAt: string) {
     [{value:'Periode'},{value:`${report.startDate} s.d. ${report.endDate}`},{value:'Tanggal pesanan/keluhan masuk berdasarkan WIB'}],
     [{value:'Kanal'},{value:sourceLabel(report.source)},{value:'Sumber data yang disertakan'}],
     [{value:'Waktu ekspor'},{value:`${wibDate(generatedAt)} WIB`},{value:'Status data mengikuti kondisi saat file diekspor'}],
+    [{value:'Cabang'},{value:report.branchName||'Semua cabang'},{value:'Pesanan dan keluhan dibatasi sesuai cabang terpilih'}],
     [{value:''},{value:''},{value:''}],
     [{value:'Metrik',style:1},{value:'Nilai',style:1},{value:'Arti dan dasar perhitungan',style:1}],
     [{value:'Jumlah seluruh pesanan'},{value:report.stats.orders,style:3},{value:'Semua pesanan yang masuk pada periode, termasuk yang dibatalkan'}],
@@ -54,17 +55,16 @@ async function createReportWorkbook(report: any, generatedAt: string) {
     [{value:'Item terjual'},{value:report.stats.units,style:3},{value:'Jumlah item hanya dari pesanan berstatus Selesai'}],
     [{value:'Keluhan masuk'},{value:report.stats.complaints,style:3},{value:'Semua keluhan yang masuk pada periode'}],
   ];
-  const orders: ExcelCell[][]=[[{value:'Nomor Pesanan',style:1},{value:'Tanggal Masuk (WIB)',style:1},{value:'Pelanggan',style:1},{value:'Nomor Telepon',style:1},{value:'Kanal',style:1},{value:'Status Saat Ekspor',style:1},{value:'Total Pesanan',style:1},{value:'Jumlah Jenis Item',style:1},{value:'Jumlah Item',style:1}],...report.orders.map((order:any)=>[
-    {value:order.reference},{value:wibDate(order.createdAt)},{value:order.customer},{value:order.phone,text:true},{value:sourceLabel(order.source)},{value:statusLabel(order.status)},{value:order.total,style:2},{value:order.items.length,style:3},{value:order.items.reduce((sum:number,item:any)=>sum+item.quantity,0),style:3}
-  ])];
-  const itemRows=report.orders.flatMap((order:any)=>order.items.map((item:any)=>[
-    {value:order.reference},{value:wibDate(order.createdAt)},{value:statusLabel(order.status)},{value:item.menu},{value:item.quantity,style:3},{value:item.unitPrice,style:2},{value:item.subtotal,style:2}
-  ]));
-  const items: ExcelCell[][]=[[{value:'Nomor Pesanan',style:1},{value:'Tanggal Masuk (WIB)',style:1},{value:'Status Pesanan',style:1},{value:'Nama Menu',style:1},{value:'Jumlah',style:1},{value:'Harga Satuan',style:1},{value:'Subtotal',style:1}],...itemRows];
+  const orderRows: ExcelCell[][]=[];
+  for(const order of report.orders) orderRows.push([{value:order.branchName||'Tanpa cabang'},{value:order.reference},{value:wibDate(order.createdAt)},{value:order.customer},{value:order.phone,text:true},{value:sourceLabel(order.source)},{value:statusLabel(order.status)},{value:order.total,style:2},{value:order.items.length,style:3},{value:order.items.reduce((sum:number,item:any)=>sum+item.quantity,0),style:3}]);
+  const orders: ExcelCell[][]=[[{value:'Cabang',style:1},{value:'Nomor Tiket',style:1},{value:'Tanggal (WIB)',style:1},{value:'Pelanggan',style:1},{value:'Telepon',style:1},{value:'Kanal',style:1},{value:'Status',style:1},{value:'Total Pesanan',style:1},{value:'Jenis Item',style:1},{value:'Jumlah Item',style:1}],...orderRows];
+  const itemRows: ExcelCell[][]=[]; const merges:string[]=[];
+  for(const order of report.orders){const first=itemRows.length+2;const lines=Math.max(1,order.items.length);for(let i=0;i<lines;i++){const item=order.items[i];itemRows.push(i===0?[{value:order.branchName||'Tanpa cabang'},{value:order.reference},{value:wibDate(order.createdAt)},{value:order.customer},{value:statusLabel(order.status)},{value:order.total,style:2},{value:item?.menu||'—'},{value:item?.quantity||0,style:3},{value:item?.unitPrice||0,style:2},{value:item?.subtotal||0,style:2}]:[{value:''},{value:''},{value:''},{value:''},{value:''},{value:''},{value:item.menu},{value:item.quantity,style:3},{value:item.unitPrice,style:2},{value:item.subtotal,style:2}]);}if(lines>1)for(const col of ['A','B','C','D','E','F'])merges.push(`${col}${first}:${col}${first+lines-1}`);}
+  const items: ExcelCell[][]=[[{value:'Cabang',style:1},{value:'Nomor Tiket',style:1},{value:'Tanggal (WIB)',style:1},{value:'Pelanggan',style:1},{value:'Status',style:1},{value:'Total Pesanan',style:1},{value:'Menu',style:1},{value:'Jumlah',style:1},{value:'Harga Satuan',style:1},{value:'Subtotal',style:1}],...itemRows];
   const complaints: ExcelCell[][]=[[{value:'Nomor Laporan',style:1},{value:'Tanggal Masuk (WIB)',style:1},{value:'Pelanggan',style:1},{value:'Nomor Telepon',style:1},{value:'Kanal',style:1},{value:'Status Saat Ekspor',style:1},{value:'Isi Keluhan',style:1}],...report.complaints.map((item:any)=>[
     {value:item.reference},{value:wibDate(item.createdAt)},{value:item.customer},{value:item.phone,text:true},{value:sourceLabel(item.source)},{value:statusLabel(item.status)},{value:item.description}
   ])];
-  const sheets=[worksheetXml(summary,[30,24,72],2),worksheetXml(orders,[20,23,24,20,14,20,18,18,15],1),worksheetXml(items,[20,23,20,38,12,18,18],1),worksheetXml(complaints,[20,23,24,20,14,20,70],1)];
+  const sheets=[worksheetXml(summary,[30,24,72],2),worksheetXml(orders,[24,20,23,24,20,14,20,18,18,15],1),worksheetXml(items,[24,20,23,24,20,18,38,12,18,18],1,merges),worksheetXml(complaints,[20,23,24,20,14,20,70],1)];
   zip.file('[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`);
   zip.file('_rels/.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
   zip.file('xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetNames.map((name,i)=>`<sheet name="${name}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`);
@@ -82,6 +82,10 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
   const [exportStart, setExportStart] = useState(monthStart);
   const [exportEnd, setExportEnd] = useState(today);
   const [source, setSource] = useState('ALL');
+  const [branchId, setBranchId] = useState('ALL');
+  const [branches, setBranches] = useState<{id:string;name:string}[]>([]);
+  const [exportBranchId, setExportBranchId] = useState('ALL');
+  useEffect(() => { request('/admin/branches', {headers:{Authorization:`Bearer ${token}`}}).then((value:any)=>setBranches(value)).catch(()=>setBranches([])); }, [request, token]);
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -94,13 +98,13 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
   useEffect(() => {
     let active = true;
     setLoading(true); setError('');
-    request(`/admin/dashboard?month=${month}&source=${source}`, { headers: { Authorization: `Bearer ${token}` } })
+    request(`/admin/dashboard?month=${month}&source=${source}&branchId=${branchId}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(value => { if (active) setData(value); })
       .catch(e => { if (active) { setError(e.message); if (e.status === 401) onLogout(); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [token, revision, month, source, request, retry, onLogout]);
-  const fresh = data?.month === month && data?.source === source;
+  }, [token, revision, month, source, branchId, request, retry, onLogout]);
+  const fresh = data?.month === month && data?.source === source && data?.branchId === branchId;
   const view = fresh ? data : null;
   const s = view?.stats;
   const revenue = months.map((_, i) => view?.monthly.find(row => Number(row.month) === i+1)?.revenue || 0);
@@ -123,7 +127,7 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
     if (!view || exportStart > exportEnd) return;
     setExporting(true);
     try {
-      const report=await request(`/admin/dashboard/export?startDate=${exportStart}&endDate=${exportEnd}&source=${source}`, {headers:{Authorization:`Bearer ${token}`}}) as any;
+      const report=await request(`/admin/dashboard/export?startDate=${exportStart}&endDate=${exportEnd}&source=${source}&branchId=${exportBranchId}`, {headers:{Authorization:`Bearer ${token}`}}) as any;
       const blob=await createReportWorkbook(report, new Date().toISOString());
       const url=URL.createObjectURL(blob); const link=document.createElement('a');
       link.href=url; link.download=`sambal-joelid-dashboard-${exportStart}-to-${exportEnd}-${source.toLowerCase()}.xlsx`;
@@ -139,11 +143,12 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
   ];
   return <section className="cb-dashboard" data-theme={theme} aria-label="Dashboard Sambal Joelid" aria-busy={loading}>
     <div className="cb-toolbar">
+      <label className="cb-branch-filter">Cabang <select value={branchId} onChange={event=>setBranchId(event.target.value)}><option value="ALL">Semua cabang</option>{branches.map(branch=><option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
       <div className="cb-segments" role="group" aria-label="Sumber pesanan">{channels.map(([id,label])=><button key={id} aria-pressed={source===id} onClick={()=>setSource(id)}>{label}</button>)}</div>
       <span className="cb-period-label">Periode dashboard: {months[Number(month.slice(5))-1]} {month.slice(0,4)} · WIB</span>
-      <button className="cb-export" disabled={!view || loading || !!error} onClick={()=>setExportOpen(true)}><FileSpreadsheet size={16}/> Ekspor Excel</button>
+      <button className="cb-export" disabled={!view || loading || !!error} onClick={()=>{setExportBranchId(branchId);setExportOpen(true);}}><FileSpreadsheet size={16}/> Ekspor Excel</button>
     </div>
-    {exportOpen && <div className="cb-export-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setExportOpen(false);}}><section className="cb-export-dialog" role="dialog" aria-modal="true" aria-labelledby="cb-export-title"><header><div><span className="cb-card-kicker">LAPORAN EXCEL</span><h2 id="cb-export-title">Pilih periode ekspor</h2><p>Rentang tanggal menggunakan zona waktu WIB.</p></div><button type="button" aria-label="Tutup" onClick={()=>setExportOpen(false)}>×</button></header><div className="cb-export-presets"><button type="button" onClick={()=>{setExportStart(monthStart);setExportEnd(today);}}>Bulan ini</button><button type="button" onClick={()=>{const d=new Date(Date.now()+7*3600000);d.setUTCDate(0);setExportStart(`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-01`);setExportEnd(d.toISOString().slice(0,10));}}>Bulan lalu</button><button type="button" onClick={()=>{const d=new Date(Date.now()+7*3600000);d.setUTCDate(d.getUTCDate()-29);setExportStart(d.toISOString().slice(0,10));setExportEnd(today);}}>30 hari</button></div><div className="cb-export-dates"><label>Dari tanggal<input type="date" value={exportStart} max={exportEnd} onChange={event=>setExportStart(event.target.value)} /></label><label>Sampai tanggal<input type="date" value={exportEnd} min={exportStart} max={today} onChange={event=>setExportEnd(event.target.value)} /></label></div><p className="cb-export-scope">Kanal: {source==='ALL'?'Semua':source==='WEB'?'Website':'WhatsApp'} · Ekspor mencakup ringkasan, pesanan, item, dan keluhan.</p><footer><button type="button" className="cb-export-cancel" onClick={()=>setExportOpen(false)}>Batal</button><button type="button" className="cb-export" disabled={!exportStart || !exportEnd || exportStart>exportEnd || exportEnd>today || exporting} onClick={async()=>{await exportExcel();setExportOpen(false);}}><FileSpreadsheet size={16}/>{exporting?'Menyiapkan Excel…':'Unduh Excel'}</button></footer></section></div>}
+    {exportOpen && <div className="cb-export-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setExportOpen(false);}}><section className="cb-export-dialog" role="dialog" aria-modal="true" aria-labelledby="cb-export-title"><header><div><span className="cb-card-kicker">LAPORAN EXCEL</span><h2 id="cb-export-title">Pilih periode ekspor</h2><p>Rentang tanggal menggunakan zona waktu WIB.</p></div><button type="button" aria-label="Tutup" onClick={()=>setExportOpen(false)}>×</button></header><div className="cb-export-presets"><button type="button" onClick={()=>{setExportStart(monthStart);setExportEnd(today);}}>Bulan ini</button><button type="button" onClick={()=>{const d=new Date(Date.now()+7*3600000);d.setUTCDate(0);setExportStart(`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-01`);setExportEnd(d.toISOString().slice(0,10));}}>Bulan lalu</button><button type="button" onClick={()=>{const d=new Date(Date.now()+7*3600000);d.setUTCDate(d.getUTCDate()-29);setExportStart(d.toISOString().slice(0,10));setExportEnd(today);}}>30 hari</button></div><div className="cb-export-dates"><label>Cabang<select value={exportBranchId} onChange={event=>setExportBranchId(event.target.value)}><option value="ALL">Semua cabang</option>{branches.map(branch=><option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label><label>Dari tanggal<input type="date" value={exportStart} max={exportEnd} onChange={event=>setExportStart(event.target.value)} /></label><label>Sampai tanggal<input type="date" value={exportEnd} min={exportStart} max={today} onChange={event=>setExportEnd(event.target.value)} /></label></div><p className="cb-export-scope">Kanal: {source==='ALL'?'Semua':source==='WEB'?'Website':'WhatsApp'} · Ekspor mencakup ringkasan, pesanan, item, dan keluhan.</p><footer><button type="button" className="cb-export-cancel" onClick={()=>setExportOpen(false)}>Batal</button><button type="button" className="cb-export" disabled={!exportStart || !exportEnd || exportStart>exportEnd || exportEnd>today || exporting} onClick={async()=>{await exportExcel();setExportOpen(false);}}><FileSpreadsheet size={16}/>{exporting?'Menyiapkan Excel…':'Unduh Excel'}</button></footer></section></div>}
     {error && <div role="alert" className="cb-notice">{error} <button onClick={()=>setRetry(n=>n+1)}>Coba lagi</button></div>}
     <div className="cb-kpis">{tiles.map((tile,i)=><motion.article key={tile.label} className={`cb-kpi cb-kpi-${tile.tone}`} initial={reduce ? false : {opacity:0,y:12}} animate={{opacity:1,y:0}} transition={{duration:.38,delay:i*.055}}>
       <h2>{tile.label}</h2><strong>{tile.value}</strong><p>{tile.note}</p><button onClick={()=>onGo(tile.go)}>Lihat {tile.go==='orders' ? 'pesanan' : 'keluhan'} <ArrowRight size={14}/></button>
@@ -154,7 +159,7 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
         <h3>{s ? `${s.completed} dari ${s.orders} pesanan selesai` : 'Memuat ringkasan…'}</h3><p>{s ? `${s.cancelled} dibatalkan · ${s.orders-s.completed-s.cancelled} masih berjalan` : 'Ringkasan data operasional'}</p>
         <button onClick={()=>onGo('orders')}>Buka daftar pesanan <ArrowRight size={15}/></button>
       </article>
-      <article className="cb-card cb-revenue"><header><div><span className="cb-card-kicker">TREN TAHUNAN</span><h2>Nilai pesanan selesai</h2><p>Rekap bulanan · tanggal pesanan masuk</p></div><span className="cb-year">{month.slice(0,4)} <i>IDR</i></span></header>
+      <article className="cb-card cb-revenue"><header><div><span className="cb-card-kicker">TREN TAHUNAN</span><h2>Nilai pesanan selesai</h2><p>Rekap bulanan · {branchId==='ALL'?'Semua cabang':branches.find(branch=>branch.id===branchId)?.name} · tanggal pesanan masuk</p></div><span className="cb-year">{month.slice(0,4)} <i>IDR</i></span></header>
         <div className="cb-chart-value" aria-live="polite"><strong>{view ? money(revenue[activeMonth]) : '—'}</strong><span>{months[activeMonth]} {month.slice(0,4)} <b>·</b> {counts[activeMonth]} pesanan</span></div>
         <div className="cb-line-chart" onMouseLeave={()=>setPreview(null)}>
           <svg viewBox="0 0 600 180" role="img" aria-label="Grafik garis nilai pesanan selesai per bulan">
@@ -169,6 +174,7 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
       <article className="cb-card cb-heat"><header><div><span className="cb-card-kicker">WAKTU PESANAN</span><h2>Kapan pesanan masuk?</h2><p>Distribusi pesanan berdasarkan hari dan jam · WIB · {months[Number(month.slice(5))-1]} {month.slice(0,4)}</p></div><span className="cb-heat-legend">RENDAH <i/> TINGGI</span></header>
         {view?.heat.some(item=>item.count>0) ? <><div className="cb-heat-grid"><span/>{days.map(d=><small key={d}>{d}</small>)}{slots.map((slot,r)=><div className="cb-heat-row" key={slot}><small>{slot}</small>{days.map((day,c)=>{const count=view?.heat.find(h=>h.day===c && h.slot===r)?.count || 0; return <button key={day} type="button" aria-pressed={heatSelection?.day===c&&heatSelection?.slot===r} aria-label={`${day} ${slot} WIB: ${count} pesanan`} title={`${day} ${slot} WIB: ${count} pesanan`} style={{'--cb-heat':`${count?18+count/heatMax*82:0}%` } as CSSProperties} onClick={()=>setHeatSelection({day:c,slot:r,count})}>{count || <span aria-hidden="true">·</span>}</button>;})}</div>)}</div><div className="cb-heat-summary"><span><b>Hari tersibuk</b>{days[view.heat.reduce((best,item)=>view.heat.filter(x=>x.day===item.day).reduce((sum,x)=>sum+x.count,0)>view.heat.filter(x=>x.day===best).reduce((sum,x)=>sum+x.count,0)?item.day:best,0)]}</span><span><b>Jam tersibuk</b>{slots[(view.heat.reduce((best,item)=>item.count>(view.heat.find(x=>x.slot===best)?.count||0)?item.slot:best,0))]}</span><span><b>Pesanan di sel terpilih</b>{heatSelection ? `${days[heatSelection.day]} · ${slots[heatSelection.slot]} · ${heatSelection.count}` : 'Pilih sel pada heatmap'}</span></div></> : <div className="cb-heat-empty"><strong>Belum ada pola pesanan</strong><p>Data waktu pesanan akan muncul setelah ada pesanan pada periode ini.</p></div>}
       </article>
+      {branchId==='ALL'&&view?.branches?.length ? <article className="cb-card cb-branches"><header><div><span className="cb-card-kicker">PERBANDINGAN CABANG</span><h2>Ringkasan per cabang</h2><p>Pesanan dan nilai pesanan selesai pada {months[Number(month.slice(5))-1]}</p></div></header><div>{view.branches.map(branch=><button key={branch.id} type="button" onClick={()=>setBranchId(branch.id)}><span>{branch.name}</span><b>{branch.orders} pesanan</b><strong>{money(branch.revenue)}</strong></button>)}</div></article>:null}
       <article className="cb-card cb-sources"><header><div><span className="cb-card-kicker">ASAL PESANAN</span><h2>Kanal pemesanan</h2><p>Komposisi bulan terpilih</p></div></header><div className="cb-donut-layout"><div><strong className="cb-total">{s?.orders ?? '—'}</strong><p>Total pesanan</p><ul><li><i/>Website <b>{web}</b></li><li><i/>WhatsApp <b>{wa}</b></li></ul></div><div className="cb-donut" role="img" aria-label={`Website ${web}, WhatsApp ${wa}`} style={{background:s?.orders ? `conic-gradient(var(--cb-red) ${web/s.orders*100}%, var(--cb-green) 0)` : 'var(--cb-line)'}}><span><b>{s?.orders ? `${Math.round(wa/s.orders*100)}%` : '—'}</b><small>WhatsApp</small></span></div></div></article>
       <article className="cb-card cb-forecast"><header><div><span className="cb-card-kicker">PERKIRAAN 7 HARI</span><h2>Perkiraan jumlah pesanan</h2><p>Berdasarkan hari yang sama minggu lalu · bukan target penjualan</p></div><span className="cb-forecast-tag">UJI HISTORIS</span></header>
         {view?.forecast.available ? <><div className="cb-forecast-list">{view.forecast.predictions?.map(day=><div key={day.day}><time>{new Date(`${day.day}T12:00:00`).toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short'})}</time><strong>{day.orders} pesanan</strong><span>rentang {day.low}–{day.high}</span></div>)}</div><p className="cb-forecast-note">{view.forecast.notice} Galat historis mingguan: {view.forecast.backtest?.mae.toFixed(1)} pesanan/hari.</p></> : <div className="cb-forecast-empty"><strong>Belum layak ditampilkan</strong><p>{view?.forecast.reason || 'Memuat pemeriksaan riwayat.'} Data tercatat: {view?.forecast.observedDays ?? 0} hari kalender.</p></div>}
