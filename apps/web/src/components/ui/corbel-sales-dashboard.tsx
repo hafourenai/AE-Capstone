@@ -5,6 +5,7 @@ import { ArrowRight, Download, FileSpreadsheet } from 'lucide-react';
 import JSZip from 'jszip';
 import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import './dashboard.css';
+import './dashboard-redesign.css';
 
 type Summary = {
   month: string; source: string; generatedAt: string;
