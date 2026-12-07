@@ -30,6 +30,18 @@ test('date range report aggregates orders, item details, and complaints with inc
   assert.equal(report.complaints.length,1);
 });
 
+test('date range report counts sold units from completed orders only', t => {
+  const db=database(t);
+  const insert=db.prepare("INSERT INTO customer_orders(reference_number,customer_name,customer_phone,branch_id,total_amount,status,source,created_at) VALUES (?,'Test','6281','pusat',10000,?,'WEB','2026-12-02 01:00:00')");
+  const completed=insert.run('DONE','COMPLETED').lastInsertRowid;
+  const active=insert.run('ACTIVE','PROCESSING').lastInsertRowid;
+  const item=db.prepare("INSERT INTO customer_order_items(order_id,menu_name_snapshot,unit_price_snapshot,quantity,subtotal) VALUES (?,'Nasi',5000,?,?)");
+  item.run(completed,2,10000); item.run(active,3,15000);
+  const report=dashboardRangeReport(db,{startDate:'2026-12-02',endDate:'2026-12-02',source:'ALL'});
+  assert.equal(report.stats.units,2);
+  assert.equal(report.orders.flatMap(order=>order.items).reduce((sum,row)=>sum+row.quantity,0),5);
+});
+
 test('dashboard aggregates beyond pagination and respects WIB, source, and completed value', t => { 
   const db = database(t);
   const insert = db.prepare("INSERT INTO customer_orders(reference_number,customer_name,customer_phone,branch_id,total_amount,status,source,created_at) VALUES (?,'Test','6281','pusat',?,?,?,?)");

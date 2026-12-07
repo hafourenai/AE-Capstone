@@ -9,13 +9,13 @@
   --settings-on-primary: #fff;
 }
 .admin-theme-dark .settings-stack {
-  --admin-bg: #181c1a;
-  --admin-surface: #222724;
-  --admin-input: #191e1b;
-  --admin-ink: #edf1ec;
-  --admin-muted: #b5beb6;
-  --admin-line: #414a43;
-  --admin-hover: #2b332d;
+  --admin-bg: #171a18;
+  --admin-surface: #222622;
+  --admin-input: #1b1f1c;
+  --admin-ink: #e8ece7;
+  --admin-muted: #adb6ae;
+  --admin-line: #3b443d;
+  --admin-hover: #2b312c;
   --settings-raised: #2c342e;
   --settings-positive-bg: #233d2c;
   --settings-positive: #9be2ad;

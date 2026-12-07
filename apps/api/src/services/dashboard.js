@@ -11,7 +11,7 @@ export function dashboardRangeReport(db, { startDate, endDate, source = 'ALL' })
   const byOrder=new Map(orders.map(order=>[order.id,{...order,items:[]} ]));
   for(const item of items) byOrder.get(item.orderId)?.items.push(item);
   const complaints=db.prepare(`SELECT reference_number AS reference,customer_name AS customer,customer_phone AS phone,description,status,source,created_at AS createdAt FROM customer_complaints WHERE ${scope} AND ${within} ORDER BY created_at`).all(params);
-  stats.units=items.reduce((sum,item)=>sum+item.quantity,0);
+  stats.units=items.reduce((sum,item)=>sum+(byOrder.get(item.orderId)?.status==='COMPLETED' ? item.quantity : 0),0);
   stats.complaints=complaints.length;
   return {startDate,endDate,source,stats,orders:[...byOrder.values()],complaints};
 }

@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import type { CSSProperties } from 'react';
-import { ArrowRight, Download, FileSpreadsheet } from 'lucide-react';
+import { ArrowRight, FileSpreadsheet } from 'lucide-react';
 import JSZip from 'jszip';
-import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import './dashboard.css';
 
 type Summary = {
@@ -20,7 +19,60 @@ const months = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov
 const days = ['Sen','Sel','Rab','Kam','Jum','Sab','Min'];
 const slots = ['00–06','06–12','12–18','18–24'];
 const channels = [['ALL','Semua'],['WEB','Website'],['WHATSAPP','WhatsApp']];
-const templateUrl = '/Template_Cantik_Dashboard_Sambal_Joelid.xlsx';
+
+const xmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]!));
+const statusLabel = (value: string) => ({NEW:'Diterima',CONFIRMED:'Dikonfirmasi',PROCESSING:'Diproses',COMPLETED:'Selesai',CANCELLED:'Dibatalkan',IN_REVIEW:'Ditinjau',IN_PROGRESS:'Ditangani',RESOLVED:'Terselesaikan',CLOSED:'Ditutup'}[value] || value);
+const sourceLabel = (value: string) => value === 'WEB' ? 'Website' : value === 'WHATSAPP' ? 'WhatsApp' : 'Semua kanal';
+const wibDate = (value: string) => {
+  const normalized=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? `${value.replace(' ','T')}Z` : value;
+  return new Date(normalized).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace('.',':');
+};
+type ExcelCell = { value: string|number; style?: number; text?: boolean };
+const excelCol = (index: number) => { let name=''; for(let n=index+1;n;n=Math.floor((n-1)/26)) name=String.fromCharCode(65+(n-1)%26)+name; return name; };
+function worksheetXml(rows: ExcelCell[][], widths: number[], filterRow?: number) {
+  const rowXml=rows.map((row,rowIndex)=>`<row r="${rowIndex+1}">${row.map((cell,colIndex)=>{const ref=`${excelCol(colIndex)}${rowIndex+1}`,style=cell.style===undefined?'':` s="${cell.style}"`;return typeof cell.value==='number'&&!cell.text?`<c r="${ref}"${style}><v>${cell.value}</v></c>`:`<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${xmlEscape(cell.value)}</t></is></c>`;}).join('')}</row>`).join('');
+  const lastCol=excelCol(Math.max(0,...rows.map(row=>row.length-1)));
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${filterRow||1}" topLeftCell="A${(filterRow||1)+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${rowXml}</sheetData>${filterRow?`<autoFilter ref="A${filterRow}:${lastCol}${Math.max(filterRow,rows.length)}"/>`:''}</worksheet>`;
+}
+async function createReportWorkbook(report: any, generatedAt: string) {
+  const zip=new JSZip();
+  const sheetNames=['Ringkasan','Pesanan','Rincian Item','Keluhan'];
+  const summary: ExcelCell[][]=[
+    [{value:'LAPORAN OPERASIONAL SAMBAL JOELID',style:4}],
+    [{value:'Informasi laporan',style:1},{value:'Nilai',style:1},{value:'Penjelasan',style:1}],
+    [{value:'Periode'},{value:`${report.startDate} s.d. ${report.endDate}`},{value:'Tanggal pesanan/keluhan masuk berdasarkan WIB'}],
+    [{value:'Kanal'},{value:sourceLabel(report.source)},{value:'Sumber data yang disertakan'}],
+    [{value:'Waktu ekspor'},{value:`${wibDate(generatedAt)} WIB`},{value:'Status data mengikuti kondisi saat file diekspor'}],
+    [{value:''},{value:''},{value:''}],
+    [{value:'Metrik',style:1},{value:'Nilai',style:1},{value:'Arti dan dasar perhitungan',style:1}],
+    [{value:'Jumlah seluruh pesanan'},{value:report.stats.orders,style:3},{value:'Semua pesanan yang masuk pada periode, termasuk yang dibatalkan'}],
+    [{value:'Pesanan selesai'},{value:report.stats.completed,style:3},{value:'Pesanan berstatus Selesai saat file diekspor'}],
+    [{value:'Pesanan masih aktif'},{value:report.stats.orders-report.stats.completed-report.stats.cancelled,style:3},{value:'Status Diterima, Dikonfirmasi, atau Diproses'}],
+    [{value:'Pesanan dibatalkan'},{value:report.stats.cancelled,style:3},{value:'Pesanan berstatus Dibatalkan'}],
+    [{value:'Nilai pesanan aktif'},{value:report.stats.activeValue,style:2},{value:'Total rupiah pesanan Diterima, Dikonfirmasi, dan Diproses'}],
+    [{value:'Nilai pesanan selesai'},{value:report.stats.revenue,style:2},{value:'Total rupiah pesanan Selesai; bukan bukti pembayaran diterima'}],
+    [{value:'Item terjual'},{value:report.stats.units,style:3},{value:'Jumlah item hanya dari pesanan berstatus Selesai'}],
+    [{value:'Keluhan masuk'},{value:report.stats.complaints,style:3},{value:'Semua keluhan yang masuk pada periode'}],
+  ];
+  const orders: ExcelCell[][]=[[{value:'Nomor Pesanan',style:1},{value:'Tanggal Masuk (WIB)',style:1},{value:'Pelanggan',style:1},{value:'Nomor Telepon',style:1},{value:'Kanal',style:1},{value:'Status Saat Ekspor',style:1},{value:'Total Pesanan',style:1},{value:'Jumlah Jenis Item',style:1},{value:'Jumlah Item',style:1}],...report.orders.map((order:any)=>[
+    {value:order.reference},{value:wibDate(order.createdAt)},{value:order.customer},{value:order.phone,text:true},{value:sourceLabel(order.source)},{value:statusLabel(order.status)},{value:order.total,style:2},{value:order.items.length,style:3},{value:order.items.reduce((sum:number,item:any)=>sum+item.quantity,0),style:3}
+  ])];
+  const itemRows=report.orders.flatMap((order:any)=>order.items.map((item:any)=>[
+    {value:order.reference},{value:wibDate(order.createdAt)},{value:statusLabel(order.status)},{value:item.menu},{value:item.quantity,style:3},{value:item.unitPrice,style:2},{value:item.subtotal,style:2}
+  ]));
+  const items: ExcelCell[][]=[[{value:'Nomor Pesanan',style:1},{value:'Tanggal Masuk (WIB)',style:1},{value:'Status Pesanan',style:1},{value:'Nama Menu',style:1},{value:'Jumlah',style:1},{value:'Harga Satuan',style:1},{value:'Subtotal',style:1}],...itemRows];
+  const complaints: ExcelCell[][]=[[{value:'Nomor Laporan',style:1},{value:'Tanggal Masuk (WIB)',style:1},{value:'Pelanggan',style:1},{value:'Nomor Telepon',style:1},{value:'Kanal',style:1},{value:'Status Saat Ekspor',style:1},{value:'Isi Keluhan',style:1}],...report.complaints.map((item:any)=>[
+    {value:item.reference},{value:wibDate(item.createdAt)},{value:item.customer},{value:item.phone,text:true},{value:sourceLabel(item.source)},{value:statusLabel(item.status)},{value:item.description}
+  ])];
+  const sheets=[worksheetXml(summary,[30,24,72],2),worksheetXml(orders,[20,23,24,20,14,20,18,18,15],1),worksheetXml(items,[20,23,20,38,12,18,18],1),worksheetXml(complaints,[20,23,24,20,14,20,70],1)];
+  zip.file('[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`);
+  zip.file('_rels/.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  zip.file('xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetNames.map((name,i)=>`<sheet name="${name}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`);
+  zip.file('xl/_rels/workbook.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  zip.file('xl/styles.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;Rp &quot;#,##0"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Arial"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Arial"/></font><font><b/><sz val="16"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF173D2B"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FFD9D9D9"/></left><right style="thin"><color rgb="FFD9D9D9"/></right><top style="thin"><color rgb="FFD9D9D9"/></top><bottom style="thin"><color rgb="FFD9D9D9"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment vertical="top"/></xf><xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`);
+  sheets.forEach((xml,i)=>zip.file(`xl/worksheets/sheet${i+1}.xml`,xml));
+  return zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
 
 export default function CorbelDashboard({ token, revision, request, onGo, onLogout, theme }: Props) {
   const [month] = useState(() => new Date(Date.now()+7*3600000).toISOString().slice(0,7));
@@ -57,6 +109,11 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
   const currentYear = nowWib.getUTCFullYear();
   const currentMonth = nowWib.getUTCMonth();
   const max = Math.max(1, ...revenue);
+  const chartPoints = revenue.map((value,i) => {
+    const future=Number(month.slice(0,4))>currentYear || (Number(month.slice(0,4))===currentYear && i>currentMonth);
+    return {x:24+i*(552/11),y:18+(1-value/max)*132,value,future};
+  });
+  const chartPath=chartPoints.filter(point=>!point.future).map((point,i)=>`${i?'L':'M'} ${point.x} ${point.y}`).join(' ');
   const heatMax = Math.max(1, ...(view?.heat.map(h => h.count) || []));
   const share = s?.orders ? s.completed / s.orders : 0;
   const web = view?.channels.find(c => c.source === 'WEB')?.count || 0;
@@ -67,50 +124,7 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
     setExporting(true);
     try {
       const report=await request(`/admin/dashboard/export?startDate=${exportStart}&endDate=${exportEnd}&source=${source}`, {headers:{Authorization:`Bearer ${token}`}}) as any;
-      const response=await fetch(templateUrl);
-      if(!response.ok) throw new Error('Template ekspor tidak dapat dimuat.');
-      const zip=await JSZip.loadAsync(await response.arrayBuffer());
-      const mainPath='xl/worksheets/sheet1.xml', dataPath='xl/worksheets/sheet2.xml';
-      const parser=new XMLParser({ignoreAttributes:false,attributeNamePrefix:'@_',parseTagValue:false});
-      const builder=new XMLBuilder({ignoreAttributes:false,attributeNamePrefix:'@_',format:false,suppressEmptyNode:false});
-      const mainXml=await zip.file(mainPath)?.async('string'), dataXml=await zip.file(dataPath)?.async('string');
-      if(!mainXml||!dataXml) throw new Error('Struktur template ekspor tidak sesuai.');
-      const main=parser.parse(mainXml), sourceSheet=parser.parse(dataXml);
-      const setCell=(sheet: any,ref: string,value: string|number)=>{
-        const rows: any[]=Array.isArray(sheet.worksheet.sheetData.row) ? sheet.worksheet.sheetData.row : [sheet.worksheet.sheetData.row]; const rowNum=Number(ref.match(/\d+$/)![0]);
-        let row=rows.find(item=>Number(item['@_r'])===rowNum);
-        if(!row){row={'@_r':String(rowNum),c:[]};rows.push(row);rows.sort((a,b)=>Number(a['@_r'])-Number(b['@_r']));}
-        if(!Array.isArray(row.c)) row.c=[row.c];
-        let cell=row.c.find((item: any)=>item['@_r']===ref);
-        if(!cell){cell={'@_r':ref,'@_s':'24'};row.c.push(cell);}
-        delete cell.is; delete cell.f; delete cell.v;
-        if(typeof value==='number'){cell['@_t']='n';cell.v=String(value);} else {cell['@_t']='inlineStr';cell.is={t:String(value)};}
-      };
-      const date=new Date(view.generatedAt).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'long',timeStyle:'short'});
-      setCell(main,'B2',' DASHBOARD PERFORMA - SAMBAL JOELID');
-      setCell(main,'B3',`  Periode ${exportStart} s.d. ${exportEnd} WIB · ${source==='ALL'?'Semua kanal':source==='WEB'?'Website':'WhatsApp'}`);
-      setCell(main,'B6','NILAI PESANAN SELESAI'); setCell(main,'B7',report.stats.revenue);
-      setCell(main,'G6','PESANAN'); setCell(main,'G7',report.stats.orders);
-      setCell(main,'L6','ITEM TERJUAL'); setCell(main,'L7',report.stats.units);
-      setCell(main,'Q6','KELUHAN'); setCell(main,'Q7',report.stats.complaints);
-      setCell(sourceSheet,'A1','Metrik'); setCell(sourceSheet,'B1',`Nilai (${exportStart}–${exportEnd})`);
-      setCell(sourceSheet,'A2','Nilai pesanan aktif'); setCell(sourceSheet,'B2',report.stats.activeValue);
-      setCell(sourceSheet,'A3','Nilai pesanan selesai'); setCell(sourceSheet,'B3',report.stats.revenue);
-      setCell(sourceSheet,'A4','Item terjual'); setCell(sourceSheet,'B4',report.stats.units);
-      setCell(sourceSheet,'A5','Pesanan'); setCell(sourceSheet,'B5',report.stats.orders);
-      setCell(sourceSheet,'A6','Keluhan'); setCell(sourceSheet,'B6',report.stats.complaints);
-      setCell(sourceSheet,'A7','Dibatalkan'); setCell(sourceSheet,'B7',report.stats.cancelled);
-      setCell(sourceSheet,'A9','RINCIAN PESANAN');
-      ['Referensi','Tanggal','Pelanggan','Telepon','Kanal','Status','Menu dan item','Total'].forEach((label,i)=>setCell(sourceSheet,`${String.fromCharCode(65+i)}10`,label));
-      report.orders.forEach((order:any,index:number)=>{const row=11+index;[order.reference,order.createdAt,order.customer,order.phone,order.source,order.status,order.items.map((item:any)=>`${item.quantity}x ${item.menu}`).join(', '),order.total].forEach((value:any,i:number)=>setCell(sourceSheet,`${String.fromCharCode(65+i)}${row}`,value));});
-      const complaintRow=12+report.orders.length;
-      setCell(sourceSheet,`A${complaintRow}`,'RINCIAN KELUHAN');
-      ['Referensi','Tanggal','Pelanggan','Telepon','Kanal','Status','Keluhan'].forEach((label,i)=>setCell(sourceSheet,`${String.fromCharCode(65+i)}${complaintRow+1}`,label));
-      report.complaints.forEach((complaint:any,index:number)=>{const row=complaintRow+2+index;[complaint.reference,complaint.createdAt,complaint.customer,complaint.phone,complaint.source,complaint.status,complaint.description].forEach((value:any,i:number)=>setCell(sourceSheet,`${String.fromCharCode(65+i)}${row}`,value));});
-      setCell(sourceSheet,`A${complaintRow+3+report.complaints.length}`,'Kanal'); setCell(sourceSheet,`B${complaintRow+3+report.complaints.length}`,source==='ALL'?'Semua':source==='WEB'?'Website':'WhatsApp');
-      setCell(sourceSheet,`A${complaintRow+4+report.complaints.length}`,'Diekspor'); setCell(sourceSheet,`B${complaintRow+4+report.complaints.length}`,`${date} WIB`);
-      zip.file(mainPath,builder.build(main)); zip.file(dataPath,builder.build(sourceSheet));
-      const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+      const blob=await createReportWorkbook(report, new Date().toISOString());
       const url=URL.createObjectURL(blob); const link=document.createElement('a');
       link.href=url; link.download=`sambal-joelid-dashboard-${exportStart}-to-${exportEnd}-${source.toLowerCase()}.xlsx`;
       document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -142,8 +156,15 @@ export default function CorbelDashboard({ token, revision, request, onGo, onLogo
       </article>
       <article className="cb-card cb-revenue"><header><div><span className="cb-card-kicker">TREN TAHUNAN</span><h2>Nilai pesanan selesai</h2><p>Rekap bulanan · tanggal pesanan masuk</p></div><span className="cb-year">{month.slice(0,4)} <i>IDR</i></span></header>
         <div className="cb-chart-value" aria-live="polite"><strong>{view ? money(revenue[activeMonth]) : '—'}</strong><span>{months[activeMonth]} {month.slice(0,4)} <b>·</b> {counts[activeMonth]} pesanan</span></div>
-        <div className="cb-bars" onMouseLeave={()=>setPreview(null)}>{months.map((m,i)=>{const future=Number(month.slice(0,4))>currentYear || (Number(month.slice(0,4))===currentYear && i>currentMonth);return <button key={m} type="button" className={`${i===selected?'selected':''} ${i===preview?'preview':''} ${future?'future':''}`} aria-pressed={i===selected} aria-label={`${m}: ${future?'belum berlangsung':money(revenue[i])}`} onMouseEnter={()=>setPreview(i)} onFocus={()=>setPreview(i)} onBlur={()=>setPreview(null)} onClick={()=>{setSelected(i);setPreview(null);}}><span className="cb-bar-track"><motion.i initial={false} animate={{height:`${future?0:Math.max(revenue[i] ? 2 : 0,revenue[i]/max*100)}%`}} transition={{duration:reduce ? 0 : .55}}/></span><small>{m}</small></button>;})}</div>
-        <div className="cb-chart-foot"><span><i/> Selesai</span><span><i/> Bulan mendatang tidak ditampilkan sebagai nol</span></div>
+        <div className="cb-line-chart" onMouseLeave={()=>setPreview(null)}>
+          <svg viewBox="0 0 600 180" role="img" aria-label="Grafik garis nilai pesanan selesai per bulan">
+            {[18,62,106,150].map(y=><line key={y} x1="24" x2="576" y1={y} y2={y} className="cb-line-grid"/>)}
+            {chartPath&&<motion.path d={chartPath} className="cb-line-path" initial={reduce?false:{pathLength:0}} animate={{pathLength:1}} transition={{duration:.8}}/>}
+            {chartPoints.map((point,i)=>point.future?null:<circle key={months[i]} cx={point.x} cy={point.y} r={i===activeMonth?5:3.5} className={i===activeMonth?'active':''}/>)}
+          </svg>
+          <div className="cb-line-actions">{months.map((label,i)=><button key={label} type="button" className={`${i===selected?'selected':''} ${chartPoints[i]!.future?'future':''}`} aria-pressed={i===selected} aria-label={`${label}: ${chartPoints[i]!.future?'belum berlangsung':money(revenue[i]!)}`} onMouseEnter={()=>setPreview(i)} onFocus={()=>setPreview(i)} onBlur={()=>setPreview(null)} onClick={()=>{if(!chartPoints[i]!.future){setSelected(i);setPreview(null);}}} disabled={chartPoints[i]!.future}><span>{label}</span></button>)}</div>
+        </div>
+        <div className="cb-chart-foot"><span><i/> Nilai pesanan selesai</span><span>Bulan berjalan belum lengkap · bulan mendatang tidak diplot</span></div>
       </article>
       <article className="cb-card cb-heat"><header><div><span className="cb-card-kicker">WAKTU PESANAN</span><h2>Kapan pesanan masuk?</h2><p>Distribusi pesanan berdasarkan hari dan jam · WIB · {months[Number(month.slice(5))-1]} {month.slice(0,4)}</p></div><span className="cb-heat-legend">RENDAH <i/> TINGGI</span></header>
         {view?.heat.some(item=>item.count>0) ? <><div className="cb-heat-grid"><span/>{days.map(d=><small key={d}>{d}</small>)}{slots.map((slot,r)=><div className="cb-heat-row" key={slot}><small>{slot}</small>{days.map((day,c)=>{const count=view?.heat.find(h=>h.day===c && h.slot===r)?.count || 0; return <button key={day} type="button" aria-pressed={heatSelection?.day===c&&heatSelection?.slot===r} aria-label={`${day} ${slot} WIB: ${count} pesanan`} title={`${day} ${slot} WIB: ${count} pesanan`} style={{'--cb-heat':`${count?18+count/heatMax*82:0}%` } as CSSProperties} onClick={()=>setHeatSelection({day:c,slot:r,count})}>{count || <span aria-hidden="true">·</span>}</button>;})}</div>)}</div><div className="cb-heat-summary"><span><b>Hari tersibuk</b>{days[view.heat.reduce((best,item)=>view.heat.filter(x=>x.day===item.day).reduce((sum,x)=>sum+x.count,0)>view.heat.filter(x=>x.day===best).reduce((sum,x)=>sum+x.count,0)?item.day:best,0)]}</span><span><b>Jam tersibuk</b>{slots[(view.heat.reduce((best,item)=>item.count>(view.heat.find(x=>x.slot===best)?.count||0)?item.slot:best,0))]}</span><span><b>Pesanan di sel terpilih</b>{heatSelection ? `${days[heatSelection.day]} · ${slots[heatSelection.slot]} · ${heatSelection.count}` : 'Pilih sel pada heatmap'}</span></div></> : <div className="cb-heat-empty"><strong>Belum ada pola pesanan</strong><p>Data waktu pesanan akan muncul setelah ada pesanan pada periode ini.</p></div>}
