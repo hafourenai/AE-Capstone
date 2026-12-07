@@ -510,8 +510,10 @@ export class BotHandler {
       const menu = menus.find((candidate) => candidate.id === item.menuId);
       return menu ? `${item.qty}x ${menu.name}` : null;
     }).filter(Boolean);
-    const suffix = remaining.length ? ` Sisa pesanan: ${remaining.join(', ')}.` : ' Pesananmu sekarang kosong.';
-    return this.out(`Siap, Kak. ${removed} aku batalkan.${suffix}`, 'rules', 'ubah_pesanan');
+    const suffix = remaining.length
+      ? this.templates.render('sisa_pesanan', { daftar: remaining.join(', ') })
+      : this.templates.render('pesanan_kosong');
+    return this.out(this.templates.render('item_dibatalkan', { item: removed, sisa_section: suffix }), 'rules', 'ubah_pesanan');
   }
 
   putMatchedItem(session, item, norm) {
@@ -549,9 +551,9 @@ export class BotHandler {
       const openBranches = branches.filter(b => b.is_open === 1);
       if (openBranches.length > 0) {
         const daftarBuka = openBranches.map(b => `• ${b.name}`).join('\n');
-        return this.out(`Mohon maaf Kak, ${branch.name} saat ini sedang tutup. 🙏\n\nCabang kami yang buka saat ini:\n${daftarBuka}\n\nKakak mau pesan dari cabang yang mana?`, 'rules', 'pesan');
+        return this.out(this.templates.render('cabang_tutup_pilihan', { cabang: branch.name, daftar: daftarBuka }), 'rules', 'pesan');
       }
-      return this.out(`Mohon maaf Kak, saat ini semua cabang kami sedang tutup. 🙏\nSilakan hubungi kami kembali saat jam operasional ya Kak.`, 'rules', 'pesan');
+      return this.out(this.templates.render('semua_cabang_tutup'), 'rules', 'pesan');
     }
     draft.branchId = branch.id;
     if (!draft.items.length) {
@@ -745,7 +747,7 @@ export class BotHandler {
           referensi: complaint.reference,
           nama: customerName,
           lacak_url: complaint.trackingUrl || '',
-          lacak_section: formatTrackLinkSection(complaint.trackingUrl),
+          lacak_section: formatTrackLinkSection(complaint.trackingUrl, this.templates),
         }), 'rules', 'keluhan');
       } catch (error) {
         this.logger.error?.(`[bot] Gagal simpan keluhan: ${error.message}`);
@@ -768,12 +770,12 @@ export class BotHandler {
         total: formatRupiah(order.totalAmount).replace(/^Rp/, 'Rp '),
         nama: draft.customerName,
         lacak_url: order.trackingUrl || '',
-        lacak_section: formatTrackLinkSection(order.trackingUrl),
+        lacak_section: formatTrackLinkSection(order.trackingUrl, this.templates),
       }), 'rules', 'pesan', { order });
     } catch (error) {
       if (error.message === 'BRANCH_CLOSED') {
         const branchName = error.branchName || 'Cabang yang dipilih';
-        return this.out(`Mohon maaf Kak, ${branchName} saat ini sedang tutup. 🙏 Silakan pilih cabang yang buka ya Kak.`, 'rules', 'pesan');
+        return this.out(this.templates.render('cabang_tutup_konfirmasi', { cabang: branchName }), 'rules', 'pesan');
       }
       this.logger.error?.(`[bot] Gagal simpan pesanan: ${error.message}`);
       if (/MENU_NOT_FOUND|INSUFFICIENT_STOCK|INVALID_QUANTITY/.test(error.message)) {
@@ -870,9 +872,9 @@ export class BotHandler {
         cabang: record.branch_name || record.branch_id || '-',
         total: formatRupiah(record.total_amount).replace(/^Rp/, 'Rp '),
         catatan: record.status_note || '',
-        catatan_section: formatStatusNoteSection(record.status_note),
+        catatan_section: formatStatusNoteSection(record.status_note, this.templates),
         lacak_url: trackingUrl,
-        lacak_section: formatTrackLinkSection(trackingUrl),
+        lacak_section: formatTrackLinkSection(trackingUrl, this.templates),
       }), 'rules', 'cek_status');
     }
 
@@ -880,9 +882,9 @@ export class BotHandler {
       referensi: record.reference_number,
       status: statusLabel,
       catatan: record.status_note || '',
-      catatan_section: formatStatusNoteSection(record.status_note),
+      catatan_section: formatStatusNoteSection(record.status_note, this.templates),
       lacak_url: trackingUrl,
-      lacak_section: formatTrackLinkSection(trackingUrl),
+      lacak_section: formatTrackLinkSection(trackingUrl, this.templates),
     }), 'rules', 'cek_status');
   }
 

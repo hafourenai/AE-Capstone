@@ -64,6 +64,14 @@ export const DEFAULT_TEMPLATES = {
   pilihan_tidak_valid: 'Mohon maaf Kak, pilihan belum sesuai. 🙏\n\nSilakan balas:\n*1* — Untuk memesan makanan\n*2* — Untuk mengajukan keluhan\n*3* — Untuk berbicara dengan admin\n*4* — Untuk cek status pesanan / keluhan\n\nAtau langsung sebutkan menu yang ingin dipesan ya!',
   sapaan: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n*4* — Cek Status Pesanan / Keluhan 📦\n\nBalas dengan angka *1*, *2*, *3*, atau *4*, atau langsung sebutkan pesanan Kakak ya! 😊',
   menu: '🌶️ Daftar menu Sambal Joelid:\n\n{daftar}\n\nSebutkan nama menu dan jumlahnya ya, Kak! 😊',
+  item_dibatalkan: 'Siap, Kak. {item} aku batalkan.{sisa_section}',
+  sisa_pesanan: ' Sisa pesanan: {daftar}.',
+  pesanan_kosong: ' Pesananmu sekarang kosong.',
+  cabang_tutup_pilihan: 'Mohon maaf Kak, {cabang} saat ini sedang tutup. 🙏\n\nCabang kami yang buka saat ini:\n{daftar}\n\nKakak mau pesan dari cabang yang mana?',
+  semua_cabang_tutup: 'Mohon maaf Kak, saat ini semua cabang kami sedang tutup. 🙏\nSilakan hubungi kami kembali saat jam operasional ya Kak.',
+  cabang_tutup_konfirmasi: 'Mohon maaf Kak, {cabang} saat ini sedang tutup. 🙏 Silakan pilih cabang yang buka ya Kak.',
+  tautan_pelacakan: '\n\n🔍 Pantau status secara real-time:\n{url}',
+  catatan_status: '\n\nCatatan: {catatan}',
   menu_kosong: 'Mohon maaf Kak, belum ada menu yang tersedia saat ini. Saya sambungkan ke staf kami ya.',
   tanya_jam: 'Kami buka {jam_buka}.',
   jam_belum_diatur: 'Mohon maaf Kak, jam buka belum tersedia. Saya sambungkan ke staf kami ya.',
@@ -83,7 +91,6 @@ export const DEFAULT_TEMPLATES = {
   timeout: 'Mohon tunggu sebentar ya Kak, kami sedang menyambungkan ke staf kami.',
   media: 'Mohon maaf Kak, untuk pesan gambar/dokumen langsung saya sambungkan ke staf kami ya. Mohon ditunggu sebentar.',
   sukses: '✅ Yeay! Pesanan Anda berhasil dicatat! 🎉\n\nNomor Pesanan: {referensi}\nTotal: {total}{lacak_section}\n\nTerima kasih sudah memesan di Sambal Joelid, Kak {nama}! ❤️',
-  gagal_simpan: 'Mohon maaf Kak, pesanan belum bisa disimpan. Saya sambungkan ke staf kami ya.',
   stok_habis: 'Mohon maaf Kak, ada menu yang stoknya habis. Silakan pilih menu lain ya.',
   keluhan_konfirmasi: 'Kami catat keluhan Bapak/Ibu: "{keluhan}". Balas YA untuk mengirim atau BATAL untuk membatalkan.',
   keluhan_sukses: 'Keluhan Bapak/Ibu sudah kami terima. Nomor referensi: {referensi}. Terima kasih.{lacak_section}',
@@ -103,56 +110,23 @@ export const DEFAULT_TEMPLATES = {
   notif_complaint_closed: '📌 Halo Kak {nama}, keluhan *{referensi}* telah *Ditutup*. Jika masih ada kendala, silakan hubungi kami kembali.{catatan_section}{lacak_section}',
 };
 
-// Perbarui hanya template bawaan versi sebelumnya; template yang diedit admin tetap dipertahankan.
-const PREVIOUS_TEMPLATES = {
-  menu_utama: [
-    'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3*, atau langsung sebutkan pesanan Kakak ya! 😊',
-    'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3* ya! 😊',
-  ],
-  sapaan: [
-    'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3*, atau langsung sebutkan pesanan Kakak ya! 😊',
-    'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n\nBalas dengan angka *1*, *2*, atau *3* ya! 😊',
-  ],
-  pilihan_tidak_valid: [
-    'Mohon maaf Kak, pilihan belum sesuai. 🙏\n\nSilakan balas:\n*1* — Untuk memesan makanan\n*2* — Untuk mengajukan keluhan\n*3* — Untuk berbicara dengan admin\n\nAtau langsung sebutkan menu yang ingin dipesan ya!',
-    'Mohon maaf Kak, pilihan belum sesuai. 🙏\n\nSilakan balas:\n*1* — Untuk memesan makanan\n*2* — Untuk mengajukan keluhan\n*3* — Untuk berbicara dengan admin\n\nAtau ketik *batal* untuk keluar.',
-  ],
-  menu: [
-    '🌶️ Daftar menu Sambal Joelid:\n\n{daftar}\n\nSebutkan nama menu dan jumlahnya ya, Kak! 😊',
-  ],
-  konfirmasi: [
-    '📋 Ringkasan pesanan untuk *{nama}:*\n\n{ringkasan}\n\n*Total: {total}*\n\nSudah sesuai? Balas *YA* untuk konfirmasi atau *BATAL* untuk membatalkan.',
-    'Pesanan {nama}: {ringkasan}. Total {total}. Sudah benar? Balas YA, atau BATAL jika ingin mengubah.',
-  ],
-  sukses: [
-    '✅ Yeay! Pesanan Anda berhasil dicatat! 🎉\n\nNomor Pesanan: {referensi}\nTotal: {total}\n\nTerima kasih sudah memesan di Sambal Joelid, Kak {nama}! ❤️',
-    'Pesanan Bapak/Ibu sudah dicatat. Nomor pesanan: {referensi}. Total {total}. Terima kasih.',
-  ],
-  keluhan_sukses: [
-    'Keluhan Bapak/Ibu sudah kami terima. Nomor referensi: {referensi}. Terima kasih.',
-  ],
-};
-
 export class TemplateStore {
   constructor(db) {
     this.db = db;
-    this.seed();
+    this.seedMissing();
   }
 
-  seed() {
-    const update = this.db.prepare('UPDATE message_templates SET content = ? WHERE key = ? AND content = ?');
+  seedMissing() {
     const insert = this.db.prepare('INSERT OR IGNORE INTO message_templates(key, content) VALUES (?, ?)');
-    this.db.transaction(() => {
-      for (const [key, content] of Object.entries(DEFAULT_TEMPLATES)) {
-        for (const previous of PREVIOUS_TEMPLATES[key] || []) update.run(content, key, previous);
-        insert.run(key, content);
-      }
-    })();
+    const seed = this.db.transaction(() => {
+      for (const [key, content] of Object.entries(DEFAULT_TEMPLATES)) insert.run(key, content);
+    });
+    seed();
   }
 
   get(key) {
     const row = this.db.prepare('SELECT content FROM message_templates WHERE key = ?').get(key);
-    return row?.content ?? DEFAULT_TEMPLATES[key] ?? '';
+    return row?.content ?? '';
   }
 
   render(key, vars = {}) {

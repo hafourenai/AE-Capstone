@@ -123,19 +123,13 @@ test('bot: ringkasan multi-item berupa daftar dan konfirmasi menyebut nama pelan
   assert.match(success.reply, /Terima kasih sudah memesan di Sambal Joelid, Kak Nova! ❤️/);
 });
 
-test('template bawaan lama diperbarui, tetapi edit admin tidak ditimpa saat startup', (t) => {
+test('template admin tidak ditimpa saat startup dan missing key tidak punya fallback runtime', (t) => {
   const { db, templates } = setup(t);
   db.prepare('UPDATE message_templates SET content = ? WHERE key = ?').run('Balasan khusus admin: {referensi}', 'sukses');
   new TemplateStore(db);
   assert.equal(templates.get('sukses'), 'Balasan khusus admin: {referensi}');
-
-  db.prepare('UPDATE message_templates SET content = ? WHERE key = ?').run(
-    'Pesanan Bapak/Ibu sudah dicatat. Nomor pesanan: {referensi}. Total {total}. Terima kasih.', 'sukses',
-  );
-  new TemplateStore(db);
-  assert.match(templates.get('sukses'), /Kak \{nama\}! ❤️/);
+  assert.equal(templates.get('key_tidak_ada'), '');
 });
-
 test('bot: fuzzy ambigu meminta pilihan, bukan menebak', async (t) => {
   const { db, bot, conversationId } = setup(t, { menus: AMBIGUOUS_MENUS });
   const result = await bot.handle({ conversationId, phone: '628111', raw: 'es' });

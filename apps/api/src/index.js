@@ -585,7 +585,7 @@ api.post('/public/orders', publicLimiter, validate(orderInput), (req, res) => {
       cabang: branchName,
       total: formatRupiah(order.totalAmount).replace(/^Rp/, 'Rp '),
       lacak_url: order.trackingUrl,
-      lacak_section: formatTrackLinkSection(order.trackingUrl),
+      lacak_section: formatTrackLinkSection(order.trackingUrl, templates),
     });
     dispatchWhatsAppNotification({
       db,

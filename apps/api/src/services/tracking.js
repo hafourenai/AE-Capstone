@@ -40,13 +40,13 @@ export function buildTrackingUrl(publicWebUrl, reference, trackingToken) {
   return `${base}/lacak/${refPath}?t=${encodeURIComponent(trackingToken)}`;
 }
 
-export function formatTrackLinkSection(trackingUrl) {
-  return trackingUrl ? `\n\n🔍 Pantau status secara real-time:\n${trackingUrl}` : '';
+export function formatTrackLinkSection(trackingUrl, templates) {
+  return trackingUrl && templates ? templates.render('tautan_pelacakan', { url: trackingUrl }) : '';
 }
 
-export function formatStatusNoteSection(note) {
+export function formatStatusNoteSection(note, templates) {
   const cleaned = String(note || '').trim();
-  return cleaned ? `\n\nCatatan: ${cleaned}` : '';
+  return cleaned && templates ? templates.render('catatan_status', { catatan: cleaned }) : '';
 }
 
 export function maskCustomerName(name) {
@@ -232,9 +232,9 @@ export function renderStatusNotificationText({ templates, kind, row, branchName,
     status: STATUS_LABELS[row.status] || row.status,
     catatan: noteText,
     alasan: noteText,
-    catatan_section: formatStatusNoteSection(noteText),
+    catatan_section: formatStatusNoteSection(noteText, templates),
     lacak_url: trackingUrl || '',
-    lacak_section: formatTrackLinkSection(trackingUrl),
+    lacak_section: formatTrackLinkSection(trackingUrl, templates),
   };
   return templates.render(key, vars);
 }
