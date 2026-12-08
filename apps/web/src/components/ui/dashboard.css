@@ -13,6 +13,22 @@
 @media(max-width:390px){.cb-period-label{width:100%}.cb-toolbar .cb-export{margin-left:0}.cb-chart-foot{font-size:7px}}
 @media(prefers-reduced-motion:reduce){.cb-dashboard *{scroll-behavior:auto!important;transition-duration:.01ms!important}}
 
+/* Compact calendar preserves the previous toolbar and right-aligned export action. */
+.cb-period-picker{position:relative;margin-left:auto;color:var(--cb-muted);font-size:11px;min-width:0}
+.cb-period-picker summary{cursor:pointer;list-style:none;white-space:nowrap;padding:8px 0}
+.cb-period-picker summary::-webkit-details-marker{display:none}
+.cb-period-picker summary:focus-visible{outline:3px solid var(--cb-red);outline-offset:3px}
+.cb-month-calendar{position:absolute;right:0;top:100%;z-index:10;width:240px;padding:14px;background:var(--cb-surface);border:1px solid var(--cb-line);border-radius:9px;box-shadow:0 8px 24px #0002}
+.cb-calendar-year{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;color:var(--cb-text)}
+.cb-calendar-year button,.cb-calendar-months button{border:0;border-radius:5px;background:transparent;color:var(--cb-text);padding:9px;font:inherit}
+.cb-calendar-year button{font-size:20px;padding:2px 12px}
+.cb-calendar-months{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.cb-calendar-months button:hover:not(:disabled){background:var(--cb-line)}
+.cb-calendar-months button[aria-pressed=true]{background:var(--cb-green);color:var(--cb-surface)}
+.cb-toolbar>.cb-export{flex-shrink:0}
+@media(max-width:1050px){.cb-period-picker{order:3;margin-left:0}.cb-toolbar>.cb-export{margin-left:auto}}
+@media(max-width:700px){.cb-period-picker{flex-basis:100%}.cb-month-calendar{right:auto;left:0}}
+
 /* Annual trend line */
 .cb-line-chart{position:relative;height:180px;margin-top:4px}.cb-line-chart svg{display:block;width:100%;height:154px;overflow:visible}.cb-line-grid{stroke:var(--cb-line);stroke-width:1}.cb-line-path{fill:none;stroke:var(--cb-green);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.cb-line-chart circle{fill:var(--cb-surface);stroke:var(--cb-green);stroke-width:2.5;transition:r .15s}.cb-line-chart circle.active{fill:var(--cb-red);stroke:var(--cb-surface);stroke-width:3}.cb-line-actions{position:absolute;inset:0;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:end}.cb-line-actions button{height:180px;padding:0;border:0;background:transparent;color:var(--cb-muted);font-size:9px}.cb-line-actions button span{display:block;padding-top:158px}.cb-line-actions button:hover:not(:disabled),.cb-line-actions button:focus-visible,.cb-line-actions button.selected{color:var(--cb-text);font-weight:750}.cb-line-actions button.future{cursor:not-allowed;opacity:.42}
 
