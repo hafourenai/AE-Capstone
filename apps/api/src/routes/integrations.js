@@ -1,0 +1,169 @@
+import express from 'express';
+import { IncomingPipeline, verifyWebhookSignature } from '../webhook.js';
+
+export function createIntegrationsRouter({ waha, env, messagePipeline, llm, llmHealthCheckedAt, lastWebhookAt, refreshLLMHealth }) {
+  const router = express.Router();
+
+  router.post('/integrations/waha/webhook', (req, res) => {
+    try {
+      const signature = req.headers['x-webhook-hmac'];
+      if (req.headers['x-webhook-hmac-algorithm'] !== 'sha512' || !verifyWebhookSignature(req.rawBody, signature, env.wahaWebhookSecret)) {
+        return res.status(401).json({ error: 'INVALID_SIGNATURE' });
+      }
+
+      const wahaMessage = req.body;
+      lastWebhookAt.value = new Date().toISOString();
+
+      messagePipeline.ingest(wahaMessage, env.wahaSession);
+
+      res.status(200).json({ ok: true });
+    } catch (error) {
+      console.error('[Webhook Error]', error);
+      res.status(500).json({ error: 'WEBHOOK_PROCESSING_ERROR' });
+    }
+  });
+
+  router.get('/admin/integrations/health', async (_req, res) => {
+    const latestInbound = res.locals.db.prepare("SELECT MAX(created_at) AS value FROM whatsapp_messages WHERE direction='INBOUND'").get().value;
+    const webhookSeenAt = lastWebhookAt.value || latestInbound;
+    const llmStatus = llm.healthy === true ? 'ONLINE' : llm.healthy === false ? 'OFFLINE' : 'UNKNOWN';
+    const base = {
+      webhook: webhookSeenAt ? 'RECEIVING' : 'UNKNOWN',
+      lastWebhookAt: webhookSeenAt,
+      llm: llmStatus,
+      llmCheckedAt: llmHealthCheckedAt.value,
+      degraded: llm.healthy === false,
+    };
+    try {
+      const sessions = await Promise.race([
+        waha.checkHealth(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('WAHA_TIMEOUT')), 4000)),
+      ]);
+      res.json({ ...base, waha: 'ONLINE', sessions: Array.isArray(sessions) ? sessions.length : undefined });
+    } catch (error) {
+      res.status(503).json({ ...base, waha: 'OFFLINE', message: 'Integrasi WhatsApp sedang bermasalah. Periksa WAHA dan konfigurasi webhook.' });
+    }
+  });
+
+  router.post('/admin/integrations/llm-check', async (_req, res) => {
+    await refreshLLMHealth();
+    res.json({ llm: llm.healthy ? 'ONLINE' : 'OFFLINE', checkedAt: llmHealthCheckedAt.value });
+  });
+
+  return router;
+}
+
+export function createMessagePipeline({ db, waha, io, bot, stateStore, templates, messageLogger, env, messageRateBuckets }) {
+  function isRateLimited(phoneNumber) {
+    const now = Date.now();
+    const recent = (messageRateBuckets.get(phoneNumber) || []).filter(timestamp => now - timestamp < env.whatsappRateWindowMs);
+    recent.push(now);
+    messageRateBuckets.set(phoneNumber, recent);
+    return recent.length > env.whatsappRateMax;
+  }
+
+  function upsertConversation(phone, chatId) {
+    const conv = db.prepare('SELECT id, last_message_at FROM whatsapp_conversations WHERE chat_id = ? OR phone = ?').get(chatId, phone);
+    if (!conv) {
+      const result = db.prepare('INSERT INTO whatsapp_conversations(phone, chat_id, state, created_at, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)').run(phone, chatId, 'AI_ACTIVE');
+      return { id: Number(result.lastInsertRowid), previousLastMessageAt: null };
+    }
+    db.prepare('UPDATE whatsapp_conversations SET chat_id = ?, phone = ? WHERE id = ?').run(chatId, phone, conv.id);
+    return { id: conv.id, previousLastMessageAt: conv.last_message_at };
+  }
+
+  function saveInbound(conversationId, messageId, content) {
+    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+      .run(conversationId, messageId, 'INBOUND', 'CUSTOMER', content);
+    db.prepare('UPDATE whatsapp_conversations SET last_message_at = CURRENT_TIMESTAMP WHERE id = ?').run(conversationId);
+  }
+
+  async function markHandoff(conversationId, chatId, text) {
+    const crypto = await import('node:crypto');
+    db.prepare("UPDATE whatsapp_conversations SET state='WAITING_ADMIN', paused_until=NULL, handoff=1, bot_state='HANDOFF', updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .run(conversationId);
+    await waha.sendMessage(chatId, text);
+    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+      .run(conversationId, `outbound-${crypto.randomUUID()}`, 'OUTBOUND', 'AI', text);
+    io.to('admins').emit('whatsapp:conversation-updated', { conversationId, state: 'WAITING_ADMIN' });
+  }
+
+  async function sendStored(conversationId, chatId, text) {
+    if (!text) return;
+    const crypto = await import('node:crypto');
+    const { normalize } = await import('./normalize.js');
+    const min = Math.max(0, Math.min(env.replyDelayMinMs, env.replyDelayMaxMs));
+    const max = Math.max(min, env.replyDelayMaxMs);
+    const delay = min + Math.floor(Math.random() * (max - min + 1));
+    await waha.startTyping(chatId).catch(() => {});
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      await waha.sendMessage(chatId, text);
+    } finally {
+      await waha.stopTyping(chatId).catch(() => {});
+    }
+    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+      .run(conversationId, `outbound-${crypto.randomUUID()}`, 'OUTBOUND', 'AI', text);
+    io.to('admins').emit('whatsapp:message-received', { conversationId, sender: 'AI' });
+  }
+
+  return new IncomingPipeline({
+    db,
+    delayMs: env.whatsappDebounceMs,
+    processBatch: async ({ phone, chatId, raw: incomingRaw, messageIds }) => {
+      const { normalize } = await import('./normalize.js');
+      const raw = String(incomingRaw ?? '').toLowerCase();
+      const { id: conversationId, previousLastMessageAt } = upsertConversation(phone, chatId);
+      saveInbound(conversationId, messageIds[0], raw);
+      const startedAt = Date.now();
+      const norm = normalize(raw);
+
+      if (isRateLimited(phone)) {
+        console.warn(`[WAHA] Rate limit tercapai untuk nomor berakhiran ${phone.slice(-4)}`);
+        await sendStored(conversationId, chatId, templates.render('rate_limit')).catch(() => {});
+        return;
+      }
+
+      let result = null;
+      try {
+        result = await bot.handle({ conversationId, phone, raw, norm, previousLastMessageAt });
+      } catch (error) {
+        console.error('[Bot] Kesalahan tak terduga:', error.message);
+        stateStore.setHandoff(conversationId);
+        await sendStored(conversationId, chatId, templates.render('timeout')).catch(() => {});
+        messageLogger.fail({ conversationId, phone, raw, norm, reason: 'ERROR', layer: 'error' });
+        return;
+      }
+      messageLogger.log({
+        conversationId,
+        phone,
+        raw,
+        norm,
+        layer: result?.layer ?? 'fallback',
+        intent: result?.intent ?? null,
+        result: result ? (result.handoff ? 'handoff' : 'reply') : 'skip',
+        processMs: Date.now() - startedAt,
+      });
+      if (result && (result.layer === 'fallback' || result.handoff)) {
+        messageLogger.fail({
+          conversationId,
+          phone,
+          raw,
+          norm,
+          reason: result.handoff ? 'handoff' : 'tidak_paham',
+          layer: result.layer,
+        });
+      }
+      if (result?.reply) await sendStored(conversationId, chatId, result.reply);
+    },
+    onUnsupported: async ({ phone, chatId, messageId, raw }) => {
+      const { normalize } = await import('./normalize.js');
+      const { id: conversationId } = upsertConversation(phone, chatId);
+      const content = raw || '[media]';
+      saveInbound(conversationId, messageId, content);
+      messageLogger.log({ conversationId, phone, raw: content, norm: normalize(raw), layer: 'fallback', result: 'handoff' });
+      messageLogger.fail({ conversationId, phone, raw: content, norm: normalize(raw), reason: 'media', layer: 'fallback' });
+      await markHandoff(conversationId, chatId, templates.render('media'));
+    },
+  });
+}
