@@ -10,7 +10,11 @@ export function openDatabase(filename) {
   const db = new Database(filename);
   db.pragma('foreign_keys = ON');
   db.pragma('journal_mode = WAL');
-  db.exec(`
+  db.pragma('busy_timeout = 5000');
+  db.pragma('synchronous = NORMAL');
+
+  const initSchema = db.transaction(() => {
+    db.exec(`
     CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, is_open INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS menus (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Lainnya', price INTEGER NOT NULL CHECK(price >= 0), active INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS customer_orders (
@@ -33,6 +37,7 @@ export function openDatabase(filename) {
     CREATE INDEX IF NOT EXISTS idx_orders_status_created ON customer_orders(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_orders_branch ON customer_orders(branch_id);
     CREATE INDEX IF NOT EXISTS idx_orders_phone ON customer_orders(customer_phone);
+    CREATE INDEX IF NOT EXISTS idx_order_items_order ON customer_order_items(order_id);
     CREATE INDEX IF NOT EXISTS idx_complaints_status_created ON customer_complaints(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_complaints_branch ON customer_complaints(branch_id);
   `);
@@ -189,8 +194,10 @@ export function openDatabase(filename) {
     CREATE INDEX IF NOT EXISTS idx_failed_resolved ON failed_messages(resolved, created_at);
     CREATE INDEX IF NOT EXISTS idx_learned_phrase ON learned_examples(phrase_norm, active);
     CREATE INDEX IF NOT EXISTS idx_wa_msg_id ON whatsapp_messages(waha_message_id);
+    CREATE INDEX IF NOT EXISTS idx_wa_msg_conv_created ON whatsapp_messages(conversation_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_wa_conv_phone ON whatsapp_conversations(phone);
     CREATE INDEX IF NOT EXISTS idx_wa_pending_status ON whatsapp_pending_actions(status);
+    CREATE INDEX IF NOT EXISTS idx_wa_pending_conv_lookup ON whatsapp_pending_actions(conversation_id, action_type, status);
     CREATE INDEX IF NOT EXISTS idx_wa_processed_received ON wa_processed_messages(received_at);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_wa_pending_idempotency
       ON whatsapp_pending_actions(conversation_id, action_type, status)
@@ -346,6 +353,9 @@ export function openDatabase(filename) {
     UPDATE whatsapp_conversations SET last_activity_at = MAX(COALESCE(last_activity_at, NEW.created_at), NEW.created_at) WHERE id=NEW.conversation_id;
     END;
     CREATE INDEX IF NOT EXISTS idx_wa_activity ON whatsapp_conversations(last_activity_at DESC, id DESC);`);
+  });
+  
+  initSchema();
   applyMenuRevision(db);
   return db;
 }
