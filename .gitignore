@@ -1,6 +1,7 @@
 node_modules/
 apps/*/node_modules/
 apps/web/dist/
+.playwright-cli/
 data/
 .env
 *.sqlite
