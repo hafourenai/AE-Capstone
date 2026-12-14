@@ -92,7 +92,7 @@ export default function WhatsAppChat({ token, conversationId, onClose }) {
 
       <div className="chat-messages">
         {messages.length === 0 && (
-          <div style={{ textAlign: 'center', color: '#888', fontSize: '.72rem', padding: '40px 20px' }}>
+          <div className="chat-empty">
             Belum ada pesan dalam percakapan ini.
           </div>
         )}

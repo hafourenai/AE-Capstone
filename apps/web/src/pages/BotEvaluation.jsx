@@ -71,7 +71,7 @@ export default function BotEvaluation({ token, onError }) {
         <div className="evaluation-list">
           {failed.map(item => (
             <article className="evaluation-item" key={item.id}>
-              <div className="evaluation-copy"><blockquote>“{item.raw}”</blockquote><small>{formatDateTime(item.created_at)} · {item.reason || 'tidak dipahami'}</small></div>
+              <div className="evaluation-copy"><blockquote>“{item.raw}”</blockquote><small><time className="data-value">{formatDateTime(item.created_at)}</time> · {item.reason || 'tidak dipahami'}</small></div>
               <div className="evaluation-actions">
                 <button className="teach" onClick={() => { setEditing(item); setForm({ intent: 'pesan', menuId: menus[0]?.id || '', qty: 1 }); }} disabled={saving}><BrainCircuit /> Ajarkan</button>
                 <button onClick={() => archive(item)} disabled={saving}><Archive /> Arsipkan</button>

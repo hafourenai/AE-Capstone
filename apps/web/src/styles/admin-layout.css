@@ -1,0 +1,68 @@
+@scope (.admin-main) {
+  .admin-shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; color: var(--text-primary); background: var(--canvas); }
+  .admin-sidebar { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; padding: 24px 16px; background: var(--sidebar-surface); color: var(--sidebar-text); }
+  .admin-brand { display: flex; align-items: center; gap: 12px; padding-bottom: 24px; }
+  .admin-brand img { width: 48px; height: 48px; object-fit: contain; border-radius: 50%; background: var(--surface-elevated); border: 2px solid var(--brand-accent); }
+  .admin-brand div { display: grid; gap: 4px; }
+  .admin-brand b { font-size: 16px; }
+  .admin-brand small { font-size: 12px; color: var(--sidebar-muted); }
+  .admin-sidebar nav { display: grid; gap: 8px; }
+  .admin-sidebar nav button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--transparent); border-radius: var(--radius-control); background: var(--transparent); color: var(--sidebar-text); text-align: left; font-size: 14px; font-weight: 500; }
+  .admin-sidebar nav button:hover { background: var(--sidebar-hover); }
+  .admin-sidebar nav button.active { background: var(--brand-accent); color: var(--on-accent); font-weight: 700; }
+  .admin-sidebar nav button svg { width: 20px; height: 20px; flex: none; }
+  .admin-sidebar nav i { margin-left: auto; font-family: var(--font-data); font-size: 12px; font-style: normal; }
+  .admin-sidebar :is(button, a):focus-visible { outline-color: var(--brand-accent); }
+  .sidebar-theme { margin-top: auto; padding: 24px 0 16px; }
+  .sidebar-theme > span { display: block; margin-bottom: 8px; font-size: 12px; color: var(--sidebar-muted); }
+  .sidebar-theme > div { display: flex; gap: 8px; }
+  .sidebar-theme button { display: grid; place-items: center; flex: 1; min-height: 44px; border: 1px solid var(--sidebar-border); border-radius: var(--radius-control); background: var(--transparent); color: var(--sidebar-text); }
+  .sidebar-theme button:hover { background: var(--sidebar-hover); }
+  .sidebar-theme button[aria-pressed='true'] { background: var(--brand-accent); color: var(--on-accent); border-color: var(--brand-accent); }
+  .sidebar-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--sidebar-border); padding-top: 16px; color: var(--sidebar-muted); font-size: 12px; }
+  .sidebar-foot button { width: 100%; min-height: 44px; border: 0; background: var(--transparent); color: var(--sidebar-text); text-align: left; }
+  .online-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand-accent); }
+  .mobile-logout { display: none !important; }
+  .admin-workspace { min-width: 0; padding: 24px clamp(16px, 3vw, 40px) 40px; }
+  .admin-topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 80px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .admin-heading { min-width: 0; }
+  .admin-topbar h1 { margin: 0; font-size: clamp(24px, 2.5vw, 28px); font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; }
+  .admin-topbar p { margin: 4px 0 0; color: var(--text-secondary); font-size: 14px; }
+  .metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 24px; }
+  .metric-grid article { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
+  .metric-grid small, .metric-grid span { display: block; color: var(--text-secondary); font-size: 12px; }
+  .metric-grid strong { display: block; margin: 8px 0; color: var(--text-primary); font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 26px; line-height: 1.2; }
+  .admin-auth { display: grid; place-items: center; min-height: 100dvh; padding: 24px; color: var(--text-primary); background: var(--canvas); }
+  .login { width: min(100%, 420px); padding: 32px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+  .login-brand-art { display: block; width: 80px; height: 80px; object-fit: contain; margin-bottom: 24px; border: 2px solid var(--brand-accent); border-radius: 50%; background: var(--surface-elevated); }
+  .login h2 { font-size: 24px; margin: 0 0 24px; }
+  .login form { display: grid; gap: 16px; }
+  .login form > button { min-height: 44px; padding: 12px 16px; border: 0; border-radius: var(--radius-control); background: var(--brand-primary); color: var(--on-primary); font-weight: 650; }
+  @media (max-width: 1000px) {
+    .admin-shell { grid-template-columns: 88px minmax(0, 1fr); }
+    .admin-sidebar { padding: 24px 8px; }
+    .admin-brand { justify-content: center; }
+    .admin-brand div, .admin-sidebar nav i, .sidebar-foot, .sidebar-theme > span { display: none; }
+    .admin-sidebar nav button { flex-direction: column; justify-content: center; padding: 8px 2px; gap: 4px; font-size: 11px; }
+    .sidebar-theme > div { flex-direction: column; }
+  }
+  @media (max-width: 650px) {
+    .admin-shell { display: block; padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+    .admin-sidebar { position: fixed; z-index: 40; inset: auto 0 0; width: 100%; height: auto; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+    .admin-brand { display: none; }
+    .admin-sidebar nav { display: flex; gap: 4px; overflow-x: auto; }
+    .admin-sidebar nav button { width: auto; min-width: 64px; flex: 1; min-height: 52px; font-size: 11px; }
+    .admin-sidebar .mobile-logout { display: flex !important; }
+    .sidebar-theme { position: fixed; top: 12px; right: 12px; margin: 0; padding: 4px; border-radius: 8px; background: var(--sidebar-surface); }
+    .sidebar-theme > div { flex-direction: row; gap: 4px; }
+    .sidebar-theme button { width: 44px; flex: none; }
+    .admin-workspace { padding: 80px 16px 24px; }
+    .admin-topbar { min-height: 0; margin-bottom: 16px; }
+    .admin-topbar p { font-size: 13px; }
+    .metric-grid { gap: 8px; margin-bottom: 16px; }
+    .metric-grid article { padding: 12px 8px; }
+    .metric-grid strong { font-size: 22px; }
+    .admin-auth { padding: 16px; }
+    .login { padding: 24px; }
+  }
+}

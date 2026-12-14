@@ -13,7 +13,10 @@ import BotEvaluation from './BotEvaluation.jsx';
 
 export default function AdminSession({ token, onLogout }) {
   const [kind, setKind] = useState('dashboard');
-  const [themeMode, setThemeMode] = useState(() => localStorage.getItem('admin-theme') || 'system');
+  const [themeMode, setThemeMode] = useState(() => {
+    const stored = localStorage.getItem('admin-theme');
+    return ['light', 'dark', 'system'].includes(stored) ? stored : 'system';
+  });
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const effectiveTheme = themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
   const [data, setData] = useState([]);
@@ -232,11 +235,19 @@ export default function AdminSession({ token, onLogout }) {
 
   const hasActiveFilters = filterStatus !== 'ALL' || filterBranch !== 'ALL' || filterDatePreset !== 'ALL' || startDate || endDate || sortOrder !== 'DESC';
   const title = kind === 'dashboard' ? 'Dashboard' : kind === 'orders' ? 'Pesanan' : kind === 'complaints' ? 'Keluhan' : kind === 'settings' ? 'Pengaturan Bot' : kind === 'evaluation' ? 'Evaluasi Bot' : 'Percakapan WhatsApp';
+  const subtitle = {
+    dashboard: 'Ringkasan penjualan dan aktivitas cabang.',
+    orders: 'Tinjau pesanan dan perbarui status pelanggan.',
+    complaints: 'Tindak lanjuti keluhan dan catat penyelesaiannya.',
+    whatsapp: 'Kelola percakapan dan pendampingan pelanggan.',
+    settings: 'Kelola menu, cabang, dan informasi bot.',
+    evaluation: 'Tinjau pesan dan ajarkan respons yang tepat.',
+  }[kind];
   const newCount = data.filter(item => ['NEW', 'WAITING_ADMIN'].includes(item.status || item.state)).length;
   const activeCount = data.filter(item => ['CONFIRMED', 'PROCESSING', 'IN_REVIEW', 'IN_PROGRESS', 'ADMIN_ACTIVE'].includes(item.status || item.state)).length;
 
   return (
-    <section className={`admin-shell admin-theme-${effectiveTheme}`} data-theme-mode={themeMode}>
+    <section className="admin-shell" data-theme={effectiveTheme} data-theme-mode={themeMode}>
       {/* Sidebar */}
       <aside className="admin-sidebar">
         <div className="admin-brand">
@@ -284,13 +295,8 @@ export default function AdminSession({ token, onLogout }) {
       <div className="admin-workspace">
         <header className="admin-topbar">
           <div className="admin-heading">
-            <p className="eyebrow">DAPUR KOMANDO / {title.toUpperCase()}</p>
             <h1>{title}</h1>
-            <p>Pantau pesanan, keluhan, dan percakapan pelanggan secara real-time.</p>
-          </div>
-          <div className="admin-visual">
-            <video src="/sambal_joelid_motion.mp4" autoPlay loop muted playsInline aria-label="Logo Sambal Joelid" />
-            <div className="admin-profile"><span>AD</span><b>Admin</b></div>
+            <p>{subtitle}</p>
           </div>
         </header>
 
@@ -457,7 +463,7 @@ export default function AdminSession({ token, onLogout }) {
                     {detail.created_at && (
                       <div className="detail-timestamp">
                         <small>{kind === 'whatsapp' ? 'Waktu Pesan Terakhir' : 'Waktu Masuk'}</small>
-                        <span>{formatDateTime(kind === 'whatsapp' ? detail.last_activity_at || detail.last_message_at || detail.created_at : detail.created_at)}</span>
+                        <time>{formatDateTime(kind === 'whatsapp' ? detail.last_activity_at || detail.last_message_at || detail.created_at : detail.created_at)}</time>
                       </div>
                     )}
                   </div>
@@ -678,9 +684,9 @@ export default function AdminSession({ token, onLogout }) {
                         </label>
                       )}
                       {kind === 'complaints' && detail.description && (
-                        <div style={{ marginTop: 16 }}>
-                          <small style={{ color: '#817a76', fontSize: '.63rem', textTransform: 'uppercase', letterSpacing: '.08em' }}>Deskripsi Keluhan</small>
-                          <p style={{ marginTop: 6, fontSize: '.75rem', lineHeight: 1.6, color: '#333' }}>{detail.description}</p>
+                        <div className="detail-description">
+                          <small>Deskripsi Keluhan</small>
+                          <p>{detail.description}</p>
                         </div>
                       )}
                       {detail.history?.length > 0 && (
