@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import './dashboard.css';
 
 type Summary = {
-  month: string; source: string; generatedAt: string; branches?: { id: string; name: string; orders: number; revenue: number }[];
+  month: string; source: string; branchId: string; generatedAt: string; branches?: { id: string; name: string; orders: number; revenue: number }[];
   stats: { orders: number; activeValue: number; revenue: number; completed: number; cancelled: number; units: number; complaints: number };
   monthly: { month: string; orders: number; revenue: number }[];
   heat: { day: number; slot: number; count: number }[];

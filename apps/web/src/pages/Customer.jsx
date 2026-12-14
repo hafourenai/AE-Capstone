@@ -1,0 +1,439 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Headphones, MapPin, Minus, Package, Plus, Search, ShoppingCart } from 'lucide-react';
+import { request } from '../api/client.js';
+import { currency } from '../utils/format.js';
+import TrackView from './TrackView.jsx';
+
+export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyncTrack }) {
+  const [menus, setMenus] = useState([]);
+  const [branches, setBranches] = useState([]);
+  const [sent, setSent] = useState(null);
+  const [error, setError] = useState('');
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState('');
+  const [quantities, setQuantities] = useState({});
+  const [menuQuery, setMenuQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState('');
+  const [selectedBranchId, setSelectedBranchId] = useState('');
+
+  const loadCatalog = useCallback(() => {
+    setCatalogLoading(true);
+    setCatalogError('');
+    Promise.all([request('/public/menu'), request('/public/branches')])
+      .then(([m, b]) => { setMenus(m); setBranches(b); })
+      .catch(() => setCatalogError('Menu belum dapat dimuat. Silakan coba lagi.'))
+      .finally(() => setCatalogLoading(false));
+  }, []);
+
+  useEffect(() => { loadCatalog(); }, [loadCatalog]);
+
+  const sendOrder = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const items = menus
+      .map(m => ({ menuId: m.id, quantity: Number(quantities[m.id] || 0) }))
+      .filter(i => i.quantity > 0);
+    if (!items.length) { setError('Pilih minimal satu menu sebelum mengirim pesanan.'); return; }
+    try {
+      setError('');
+      const created = await request('/public/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerName: fd.get('name'),
+          customerPhone: fd.get('phone'),
+          branchId: fd.get('branch'),
+          notes: fd.get('notes'),
+          items,
+        }),
+      });
+      setSent({ ...created, kind: 'order' });
+    } catch (e) { setError(e.message); }
+  };
+
+  const sendComplaint = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    try {
+      setError('');
+      const created = await request('/public/complaints', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerName: fd.get('name'),
+          customerPhone: fd.get('phone'),
+          branchId: fd.get('branch') || undefined,
+          category: fd.get('category') || undefined,
+          description: fd.get('description'),
+        }),
+      });
+      setSent({ ...created, kind: 'complaint' });
+    } catch (e) { setError(e.message); }
+  };
+
+  const navigate = (next) => {
+    setError('');
+    if (next === 'track') {
+      onOpenTrack('', '');
+    } else {
+      setMode(next);
+    }
+  };
+  const setQuantity = (menuId, value) => setQuantities(current => ({ ...current, [menuId]: Math.max(0, Math.min(99, Number(value) || 0)) }));
+  const orderCount = Object.values(quantities).reduce((sum, qty) => sum + qty, 0);
+  const orderTotal = menus.reduce((sum, menu) => sum + menu.price * (quantities[menu.id] || 0), 0);
+  const selectedMenus = useMemo(() => menus.filter(m => (quantities[m.id] || 0) > 0), [menus, quantities]);
+  const selectedBranch = useMemo(() => branches.find(b => b.id === selectedBranchId), [branches, selectedBranchId]);
+
+  const categoryList = useMemo(() => {
+    const preferredOrder = [
+      'Paket Ayam',
+      'Paket Seafood & Ikan',
+      'Paket Lainnya',
+      'Lauk Ayam (Satuan)',
+      'Lauk Seafood & Ikan (Satuan)',
+      'Lauk & Sayur Satuan',
+      'Minuman',
+      'Kemasan & Tambahan',
+      'Lainnya',
+    ];
+    const cats = Array.from(new Set(menus.map(m => m.category || 'Lainnya')));
+    return cats.sort((a, b) => {
+      const idxA = preferredOrder.indexOf(a);
+      const idxB = preferredOrder.indexOf(b);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.localeCompare(b);
+    });
+  }, [menus]);
+
+  const groupedMenus = useMemo(() => {
+    const groups = {};
+    const q = menuQuery.trim().toLowerCase();
+    const filtered = menus.filter(m => {
+      const cat = m.category || 'Lainnya';
+      if (activeCategory === '__SELECTED__' && !(quantities[m.id] > 0)) return false;
+      if (activeCategory && activeCategory !== '__SELECTED__' && cat !== activeCategory) return false;
+      if (q) {
+        const matchName = m.name?.toLowerCase().includes(q);
+        const matchDesc = m.description?.toLowerCase().includes(q);
+        const matchCat = cat.toLowerCase().includes(q);
+        if (!matchName && !matchDesc && !matchCat) return false;
+      }
+      return true;
+    });
+
+    categoryList.forEach(cat => {
+      const items = filtered.filter(m => (m.category || 'Lainnya') === cat);
+      if (items.length) groups[cat] = items;
+    });
+    return groups;
+  }, [menus, menuQuery, activeCategory, quantities, categoryList]);
+
+  return (
+    <div className="customer-page">
+      <header className="customer-header">
+        <button className="customer-logo" onClick={() => { setSent(null); navigate('home'); }} aria-label="Ke beranda Sambal Joelid">
+          <span><img src="/logo_main.png" alt="Logo Sambal Joelid" /></span><b>SAMBAL<br />JOELID</b>
+        </button>
+        <span className="customer-header-note">PEDESNYA KELEWATAN, BIKIN NAGIH!</span>
+        <div className="customer-header-actions">
+          <button
+            type="button"
+            className={`customer-header-track ${mode === 'track' ? 'active' : ''}`}
+            onClick={() => { setSent(null); navigate('track'); }}
+          >
+            <Search size={14} /> Lacak Pesanan
+          </button>
+          <span className="customer-header-tag">LAYANAN PELANGGAN</span>
+        </div>
+      </header>
+
+      {sent ? (
+        <section className="success customer-success">
+          <p className="eyebrow">BERHASIL DICATAT</p>
+          <h2>Terima kasih! {sent.kind === 'complaint' ? 'Keluhan' : 'Pesanan'} Anda sudah kami terima.</h2>
+          <p>Simpan nomor referensi ini untuk memudahkan pengecekan:</p>
+          <strong>{sent.referenceNumber}</strong>
+          {sent.totalAmount && <p>Total: {currency(sent.totalAmount)}</p>}
+          {sent.kind === 'order' && (
+            <p className="success-wa-hint">Tautan pelacakan real-time juga dikirim ke nomor WhatsApp Anda.</p>
+          )}
+          <div className="customer-success-actions">
+            <button
+              type="button"
+              className="success-track-btn"
+              onClick={() => {
+                const refCode = sent.referenceNumber;
+                const tkn = sent.trackingToken || '';
+                setSent(null);
+                onOpenTrack(refCode, tkn);
+              }}
+            >
+              Pantau Status Sekarang →
+            </button>
+            <button
+              type="button"
+              className="success-home-btn"
+              onClick={() => { setSent(null); navigate('home'); }}
+            >
+              Kembali ke awal
+            </button>
+          </div>
+        </section>
+      ) : mode === 'track' ? (
+        <TrackView
+          initialReference={trackRoute.reference}
+          initialToken={trackRoute.token}
+          onNavigateHome={() => navigate('home')}
+          onRouteSync={onSyncTrack}
+        />
+      ) : mode === 'home' ? (
+        <>
+          <section className="customer-hero">
+            <div className="customer-hero-copy">
+              <p className="eyebrow">SELAMAT DATANG DI SAMBAL JOELID</p>
+              <h1>Yang pedas,<br /><em>yang berkesan.</em></h1>
+              <p>Mau pesan yang bikin nagih, pantau progres pesanan, atau sampaikan keluhan? Kami siap bantu.</p>
+              <div className="customer-hero-actions">
+                <button onClick={() => navigate('order')}>Pesan sekarang <span>↗</span></button>
+                <button onClick={() => navigate('complaint')}>Sampaikan keluhan <span>↗</span></button>
+                <button className="hero-track-btn" onClick={() => navigate('track')}>Lacak status <span>↗</span></button>
+              </div>
+            </div>
+            <div className="customer-hero-art">
+              <video src="/sambal_joelid_motion.mp4" autoPlay loop muted playsInline aria-label="Logo Sambal Joelid" />
+            </div>
+          </section>
+          <section className="customer-intro">
+            <span>01 / PILIH LAYANAN</span>
+            <h2>Ada yang bisa kami bantu?</h2>
+            <p>Pilih kebutuhan Anda, kami urus sisanya.</p>
+          </section>
+          <section className="customer-choices three-cols">
+            <button className="customer-choice" onClick={() => navigate('order')}>
+              <span className="customer-choice-icon"><ShoppingCart size={27} /></span>
+              <span><small>BUAT PESANAN</small><b>Pesan makanan</b><span>Pilih menu favorit, atur jumlahnya, dan kirim pesanan.</span></span>
+              <span className="customer-choice-arrow">↗</span>
+            </button>
+            <button className="customer-choice" onClick={() => navigate('complaint')}>
+              <span className="customer-choice-icon"><Headphones size={27} /></span>
+              <span><small>KAMI MENDENGAR</small><b>Sampaikan keluhan</b><span>Ceritakan pengalaman Anda agar kami bisa lebih baik.</span></span>
+              <span className="customer-choice-arrow">↗</span>
+            </button>
+            <button className="customer-choice choice-track" onClick={() => navigate('track')}>
+              <span className="customer-choice-icon"><Package size={27} /></span>
+              <span><small>PANTAU REAL-TIME</small><b>Lacak status</b><span>Lihat tahapan progres pesanan atau tindak lanjut keluhan Anda.</span></span>
+              <span className="customer-choice-arrow">↗</span>
+            </button>
+          </section>
+        </>
+      ) : (
+        <section className="customer-form-page">
+          <button className="back" onClick={() => navigate('home')}>← Kembali ke beranda</button>
+          <div className="customer-form-banner">
+            <div>
+              <p className="eyebrow">{mode === 'order' ? 'PESANAN BARU' : 'SUARA PELANGGAN'}</p>
+              <h1>{mode === 'order' ? 'Racik pesanan Anda.' : 'Kami siap mendengar.'}</h1>
+              <p>{mode === 'order' ? 'Pilih menu dan cabang, lalu kami siapkan untuk Anda.' : 'Cerita Anda membantu kami memberikan pengalaman yang lebih baik.'}</p>
+            </div>
+            <img src="/logo_main.png" alt="Logo Sambal Joelid" />
+          </div>
+          <div className="customer-form-card">
+            {catalogError && <p className="error" role="alert">{catalogError} <button type="button" onClick={loadCatalog}>Coba lagi</button></p>}
+            {error && <p className="error" role="alert">{error}</p>}
+            <form onSubmit={mode === 'order' ? sendOrder : sendComplaint}>
+              <div className="customer-form-row">
+                <div className="form-field">
+                  <label htmlFor="f-name">Nama Anda</label>
+                  <input id="f-name" name="name" required minLength="2" placeholder="Contoh: Budi" />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="f-phone">Nomor WhatsApp</label>
+                  <input id="f-phone" name="phone" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" />
+                  <small className="input-help">Gunakan nomor aktif agar kami bisa menghubungi Anda.</small>
+                </div>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="f-branch">Cabang</label>
+                <select
+                  id="f-branch"
+                  name="branch"
+                  required={mode === 'order'}
+                  value={selectedBranchId}
+                  onChange={e => setSelectedBranchId(e.target.value)}
+                >
+                  <option value="">Pilih cabang</option>
+                  {branches.map(b => (
+                    <option key={b.id} value={b.id} disabled={b.is_open === 0}>
+                      {b.name}{b.address ? ` — ${b.address}` : ''}{b.is_open === 0 ? ' (Tutup)' : ''}
+                    </option>
+                  ))}
+                </select>
+                {selectedBranch?.address && (
+                  <small className="input-help branch-address-hint">
+                    <MapPin size={12} /> Alamat cabang: {selectedBranch.address}
+                  </small>
+                )}
+              </div>
+
+              {mode === 'order' ? (
+                <>
+                  <div className="customer-form-section">
+                    <div className="customer-menu-header">
+                      <div>
+                        <h2>Pilih menu favorit</h2>
+                        <p>Klik <b>+ Tambah</b> pada menu yang ingin dipesan, lalu sesuaikan jumlahnya.</p>
+                      </div>
+                      <div className="customer-menu-search">
+                        <Search size={14} />
+                        <input
+                          type="text"
+                          placeholder="Cari menu favorit..."
+                          value={menuQuery}
+                          onChange={e => setMenuQuery(e.target.value)}
+                        />
+                        {menuQuery && (
+                          <button type="button" onClick={() => setMenuQuery('')} aria-label="Reset pencarian">×</button>
+                        )}
+                      </div>
+                    </div>
+
+                    {categoryList.length > 1 && (
+                      <div className="customer-category-pills" role="tablist" aria-label="Filter kategori menu">
+                        <button
+                          type="button"
+                          className={`cat-pill ${activeCategory === '' ? 'active' : ''}`}
+                          onClick={() => setActiveCategory('')}
+                        >
+                          Semua ({menus.length})
+                        </button>
+                        {orderCount > 0 && (
+                          <button
+                            type="button"
+                            className={`cat-pill selected-pill ${activeCategory === '__SELECTED__' ? 'active' : ''}`}
+                            onClick={() => setActiveCategory(activeCategory === '__SELECTED__' ? '' : '__SELECTED__')}
+                          >
+                            Dipilih ({selectedMenus.length})
+                          </button>
+                        )}
+                        {categoryList.map(cat => (
+                          <button
+                            key={cat}
+                            type="button"
+                            className={`cat-pill ${activeCategory === cat ? 'active' : ''}`}
+                            onClick={() => setActiveCategory(activeCategory === cat ? '' : cat)}
+                          >
+                            {cat}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="menu-groups">
+                      {Object.entries(groupedMenus).map(([category, items]) => (
+                        <div key={category} className="menu-group-block">
+                          <div className="menu-group-head">
+                            <h3 className="menu-group-title">{category}</h3>
+                            <span className="menu-group-count">{items.length} menu</span>
+                          </div>
+                          <div className="menu-list">
+                            {items.map(m => {
+                              const qty = quantities[m.id] || 0;
+                              return (
+                                <div className={`menu ${qty > 0 ? 'selected' : ''}`} key={m.id}>
+                                  <div className="menu-info">
+                                    <b>{m.name}</b>
+                                    {m.description && <small className="menu-desc">{m.description}</small>}
+                                    <small className="menu-price">{currency(m.price)}</small>
+                                  </div>
+                                  <div className="menu-action">
+                                    {qty > 0 ? (
+                                      <div className="quantity-stepper" aria-label={`Jumlah ${m.name}`}>
+                                        <button type="button" onClick={() => setQuantity(m.id, qty - 1)} aria-label={`Kurangi ${m.name}`}><Minus size={14} /></button>
+                                        <input name={`qty-${m.id}`} type="number" min="0" max="99" value={qty} onChange={event => setQuantity(m.id, event.target.value)} />
+                                        <button type="button" onClick={() => setQuantity(m.id, qty + 1)} aria-label={`Tambah ${m.name}`}><Plus size={14} /></button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="menu-add-btn"
+                                        onClick={() => setQuantity(m.id, 1)}
+                                        aria-label={`Tambah ${m.name}`}
+                                      >
+                                        <Plus size={14} /> Tambah
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                      {menus.length > 0 && !Object.keys(groupedMenus).length && (
+                        <p className="menu-empty-filter">
+                          Tidak ada menu yang cocok dengan pencarian/filter.{' '}
+                          <button type="button" className="link-reset-btn" onClick={() => { setMenuQuery(''); setActiveCategory(''); }}>
+                            Tampilkan semua menu
+                          </button>
+                        </p>
+                      )}
+                      {!menus.length && <p>{catalogLoading ? 'Memuat menu…' : catalogError ? 'Gagal memuat menu.' : 'Menu belum tersedia. Silakan coba lagi nanti.'}</p>}
+                    </div>
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="f-notes">Catatan untuk pesanan</label>
+                    <textarea id="f-notes" name="notes" maxLength="500" placeholder="Contoh: Tidak terlalu pedas (opsional)" />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="form-field">
+                    <label htmlFor="f-category">Kategori keluhan</label>
+                    <select id="f-category" name="category">
+                      <option value="">Pilih kategori (opsional)</option>
+                      <option value="KUALITAS_MAKANAN">Kualitas makanan</option>
+                      <option value="PELAYANAN">Pelayanan</option>
+                      <option value="PESANAN">Kesalahan pesanan</option>
+                      <option value="LAINNYA">Lainnya</option>
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="f-desc">Ceritakan keluhan Anda</label>
+                    <textarea id="f-desc" name="description" required minLength="10" maxLength="2000" placeholder="Ceritakan pengalaman Anda secara detail..." />
+                  </div>
+                </>
+              )}
+
+              {mode === 'order' && (
+                <div className="order-summary-box">
+                  {selectedMenus.length > 0 && (
+                    <div className="selected-items-list">
+                      {selectedMenus.map(m => (
+                        <span key={m.id} className="selected-item-chip">
+                          <b>{m.name}</b> × {quantities[m.id]}
+                          <button type="button" onClick={() => setQuantity(m.id, 0)} aria-label={`Hapus ${m.name} dari pesanan`}>×</button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="order-summary">
+                    <span><b>{orderCount}</b> item dipilih</span>
+                    <strong>{currency(orderTotal)}</strong>
+                  </div>
+                </div>
+              )}
+              <button className="customer-submit" type="submit">{mode === 'order' ? 'Kirim pesanan' : 'Kirim keluhan'} <span>→</span></button>
+            </form>
+          </div>
+        </section>
+      )}
+
+      <footer className="customer-footer">
+        <b>SAMBAL JOELID</b>
+        <span>Pedasnya kelewatan. Bikin nagih.</span>
+      </footer>
+    </div>
+  );
+}
