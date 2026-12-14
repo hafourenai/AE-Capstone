@@ -1,6 +1,7 @@
 /* Semantic palette. Component styles must consume these tokens, never literals. */
 .admin-main {
   --font-ui: 'Public Sans', sans-serif;
+  --font-display: 'Fraunces', Georgia, serif;
   --font-data: 'DM Mono', monospace;
   --space-1: 4px;
   --space-2: 8px;
@@ -14,18 +15,18 @@
 }
 .admin-main, .admin-main [data-theme='light'] {
   color-scheme: light;
-  --canvas: #F5F2E9;
-  --surface: #FFFCF5;
-  --surface-elevated: #FFFFFF;
+  --canvas: #F5F0E4;
+  --surface: #FFFDF8;
+  --surface-elevated: #FFFDF8;
   --surface-hover: #E8EFE5;
   --border: #D5D9CE;
   --border-control: #7A877C;
-  --text-primary: #173023;
-  --text-secondary: #46594B;
-  --text-muted: #59695D;
-  --brand-primary: #086636;
+  --text-primary: #162A1F;
+  --text-secondary: #3A4D3F;
+  --text-muted: #506158;
+  --brand-primary: #0B5E31;
   --on-primary: #FFFFFF;
-  --brand-accent: #E9BE43;
+  --brand-accent: #F5C419;
   --on-accent: #30270E;
   --success-text: #176036;
   --success-surface: #E5F2E8;
@@ -37,10 +38,10 @@
   --on-danger: #FFFFFF;
   --info-text: #245D54;
   --info-surface: #E3F0EC;
-  --sidebar-surface: #064D2B;
+  --sidebar-surface: #0B5E31;
   --sidebar-text: #F0F3EC;
   --sidebar-muted: #C5DFCC;
-  --sidebar-border: #82A88F;
+  --sidebar-border: #235C3B;
   --sidebar-hover: #17603C;
   --focus: #086636;
   --overlay: #09100DB8;
@@ -55,15 +56,15 @@
 @media (prefers-color-scheme: dark) {
   .admin-main:not(:has([data-theme='light'])) {
     color-scheme: dark;
-    --canvas: #151B17;
-    --surface: #202923;
+    --canvas: #1A1F1C;
+    --surface: #222825;
     --surface-elevated: #2A352D;
     --surface-hover: #344139;
     --border: #46534A;
     --border-control: #829387;
     --text-primary: #F0F3EC;
     --text-secondary: #C5CFC5;
-    --text-muted: #ADBAAF;
+    --text-muted: #C0CBC2;
     --brand-primary: #93D5A7;
     --on-primary: #14291B;
     --brand-accent: #E6C359;
@@ -78,10 +79,10 @@
     --on-danger: #452A30;
     --info-text: #A6DCD0;
     --info-surface: #253D38;
-    --sidebar-surface: #102C1D;
+    --sidebar-surface: #143D26;
     --sidebar-text: #F0F3EC;
     --sidebar-muted: #C5DFCC;
-    --sidebar-border: #82A88F;
+    --sidebar-border: #235C3B;
     --sidebar-hover: #245037;
     --focus: #93D5A7;
     --overlay: #09100DB8;
@@ -96,15 +97,15 @@
 }
 .admin-main [data-theme='dark'] {
   color-scheme: dark;
-  --canvas: #151B17;
-  --surface: #202923;
+  --canvas: #1A1F1C;
+  --surface: #222825;
   --surface-elevated: #2A352D;
   --surface-hover: #344139;
   --border: #46534A;
   --border-control: #829387;
   --text-primary: #F0F3EC;
   --text-secondary: #C5CFC5;
-  --text-muted: #ADBAAF;
+  --text-muted: #C0CBC2;
   --brand-primary: #93D5A7;
   --on-primary: #14291B;
   --brand-accent: #E6C359;
@@ -119,10 +120,10 @@
   --on-danger: #452A30;
   --info-text: #A6DCD0;
   --info-surface: #253D38;
-  --sidebar-surface: #102C1D;
+  --sidebar-surface: #143D26;
   --sidebar-text: #F0F3EC;
   --sidebar-muted: #C5DFCC;
-  --sidebar-border: #82A88F;
+  --sidebar-border: #235C3B;
   --sidebar-hover: #245037;
   --focus: #93D5A7;
   --overlay: #09100DB8;

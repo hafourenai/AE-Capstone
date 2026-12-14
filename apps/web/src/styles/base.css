@@ -3,7 +3,8 @@ body:has(.admin-main) { margin: 0; }
 .admin-main { max-width: none; min-height: 100vh; margin: 0; padding: 0; font-family: var(--font-ui); line-height: 1.5; }
 .admin-main *, .admin-main *::before, .admin-main *::after { box-sizing: border-box; }
 .admin-main :where(button, input, select, textarea) { font: inherit; }
-.admin-main :is(h1, h2, h3) { font-family: var(--font-ui); line-height: 1.25; }
+.admin-main :is(h1, h2, h3) { font-family: var(--font-display); line-height: 1.15; }
+.admin-main :is(button, input, select, textarea, p, small, label) { line-height: 1.5; }
 .admin-main button { cursor: pointer; }
 .admin-main :is(button, a, input, select, textarea, summary):focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .admin-main :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }

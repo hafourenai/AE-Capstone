@@ -7,11 +7,14 @@
   .cb-segments button { min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--radius-control); color: var(--text-secondary); background: var(--transparent); font-size: 13px; }
   .cb-segments button:hover { background: var(--surface-hover); }
   .cb-segments button[aria-pressed='true'] { background: var(--brand-primary); color: var(--on-primary); font-weight: 600; }
-  .cb-export { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 16px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface); color: var(--text-primary); font-size: 14px; font-weight: 600; }
-  .cb-export:hover { background: var(--surface-hover); }
+  .cb-export { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 16px; border: 1px solid #D9534F; border-radius: var(--radius-control); background: #D9534F; color: #FFFFFF; font-size: 14px; font-weight: 700; }
+  .cb-export:hover { background: #C74440; border-color: #C74440; }
   .cb-toolbar > .cb-export { flex-shrink: 0; margin-left: auto; }
   .cb-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
-  .cb-kpi { display: flex; flex-direction: column; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
+  .cb-kpi { display: flex; flex-direction: column; padding: 20px; border: 1px solid var(--border); border-top: 4px solid #E05A47; border-radius: var(--radius-panel); background: var(--surface); }
+  .cb-kpi:nth-child(2) { border-top-color: #E5A93B; }
+  .cb-kpi:nth-child(3) { border-top-color: #24B463; }
+  .cb-kpi:nth-child(4) { border-top-color: #2B9EB3; }
   .cb-kpi h2 { margin: 0 0 16px; color: var(--text-secondary); font-size: 14px; font-weight: 600; }
   .cb-kpi strong { display: block; font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: clamp(20px, 1.8vw, 26px); font-weight: 500; letter-spacing: -.04em; overflow-wrap: anywhere; }
   .cb-kpi p { margin: 8px 0 16px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }

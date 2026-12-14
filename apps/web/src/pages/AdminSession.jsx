@@ -294,9 +294,15 @@ export default function AdminSession({ token, onLogout }) {
       {/* Workspace */}
       <div className="admin-workspace">
         <header className="admin-topbar">
-          <div className="admin-heading">
+          <div className="admin-hero-copy">
+            <span className="admin-hero-kicker">DAPUR KOMANDO / {title.toLocaleUpperCase('id-ID')}</span>
             <h1>{title}</h1>
             <p>{subtitle}</p>
+          </div>
+          <span className="admin-hero-divider" aria-hidden="true" />
+          <div className="admin-hero-brand">
+            <img src="/logo_main.png" alt="Sambal Joelid" />
+            <b>SAMBAL JOELID</b>
           </div>
         </header>
 

@@ -42,6 +42,13 @@
   .empty-state b { font-size: 16px; font-weight: 600; }
   .empty-state span { font-size: 14px; color: var(--text-secondary); }
   .detail-panel { min-width: 0; max-height: 80vh; overflow-y: auto; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); color: var(--text-primary); }
+  .detail-heading { background: var(--surface); color: var(--text-primary); }
+  .detail-status-panel { background: var(--surface); color: var(--text-primary); }
+  .detail-heading h3 { color: var(--text-primary); }
+  .customer-card > span, .detail-timestamp time { color: var(--text-secondary); }
+  .sort-toggle-btn { background: var(--surface-elevated); }
+  .status-completed, .status-resolved { color: var(--success-text); background: var(--success-surface); }
+  .status-cancelled { color: var(--danger-text); background: var(--danger-surface); }
   .detail-heading { position: sticky; top: 0; z-index: 2; }
   .detail-heading h3 { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 16px; overflow-wrap: anywhere; }
   .detail-heading button { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface-elevated); color: var(--text-primary); font-size: 24px; }
