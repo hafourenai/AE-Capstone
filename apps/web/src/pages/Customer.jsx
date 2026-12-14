@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Headphones, MapPin, Minus, Package, Plus, Search, ShoppingCart } from 'lucide-react';
+import { Check, Copy, Headphones, MapPin, Minus, Package, Plus, Search, ShoppingCart } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency } from '../utils/format.js';
 import TrackView from './TrackView.jsx';
@@ -15,6 +15,10 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [menuQuery, setMenuQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
+  const [touched, setTouched] = useState({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [copiedReference, setCopiedReference] = useState(false);
 
   const loadCatalog = useCallback(() => {
     setCatalogLoading(true);
@@ -27,8 +31,19 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
 
   useEffect(() => { loadCatalog(); }, [loadCatalog]);
 
+  const copySuccessReference = async () => {
+    if (!sent?.referenceNumber) return;
+    try {
+      await navigator.clipboard.writeText(sent.referenceNumber);
+      setCopiedReference(true);
+      window.setTimeout(() => setCopiedReference(false), 2000);
+    } catch { /* Clipboard may be unavailable in this browser context. */ }
+  };
+
   const sendOrder = async (e) => {
     e.preventDefault();
+    setSubmitAttempted(true);
+    if (!e.currentTarget.reportValidity()) return;
     const fd = new FormData(e.currentTarget);
     const items = menus
       .map(m => ({ menuId: m.id, quantity: Number(quantities[m.id] || 0) }))
@@ -36,6 +51,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
     if (!items.length) { setError('Pilih minimal satu menu sebelum mengirim pesanan.'); return; }
     try {
       setError('');
+      setSubmitting(true);
       const created = await request('/public/orders', {
         method: 'POST',
         body: JSON.stringify({
@@ -48,13 +64,17 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       });
       setSent({ ...created, kind: 'order' });
     } catch (e) { setError(e.message); }
+    finally { setSubmitting(false); }
   };
 
   const sendComplaint = async (e) => {
     e.preventDefault();
+    setSubmitAttempted(true);
+    if (!e.currentTarget.reportValidity()) return;
     const fd = new FormData(e.currentTarget);
     try {
       setError('');
+      setSubmitting(true);
       const created = await request('/public/complaints', {
         method: 'POST',
         body: JSON.stringify({
@@ -67,6 +87,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       });
       setSent({ ...created, kind: 'complaint' });
     } catch (e) { setError(e.message); }
+    finally { setSubmitting(false); }
   };
 
   const navigate = (next) => {
@@ -82,6 +103,11 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const orderTotal = menus.reduce((sum, menu) => sum + menu.price * (quantities[menu.id] || 0), 0);
   const selectedMenus = useMemo(() => menus.filter(m => (quantities[m.id] || 0) > 0), [menus, quantities]);
   const selectedBranch = useMemo(() => branches.find(b => b.id === selectedBranchId), [branches, selectedBranchId]);
+  const fieldInvalid = (name) => {
+    const field = document.getElementById(name);
+    return Boolean(field && !field.validity.valid && (submitAttempted || touched[name]));
+  };
+  const markTouched = (name) => setTouched(current => ({ ...current, [name]: true }));
 
   const categoryList = useMemo(() => {
     const preferredOrder = [
@@ -130,7 +156,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   }, [menus, menuQuery, activeCategory, quantities, categoryList]);
 
   return (
-    <div className="customer-page">
+    <div className={`customer-page ${mode === 'order' && orderCount > 0 ? 'has-sticky-cart' : ''}`}>
       <header className="customer-header">
         <button className="customer-logo" onClick={() => { setSent(null); navigate('home'); }} aria-label="Ke beranda Sambal Joelid">
           <span><img src="/logo_main.png" alt="Logo Sambal Joelid" /></span><b>SAMBAL<br />JOELID</b>
@@ -149,11 +175,16 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       </header>
 
       {sent ? (
-        <section className="success customer-success">
+        <section className={`success customer-success ${mode === 'order' && orderCount > 0 ? 'has-sticky-cart' : ''}`}>
           <p className="eyebrow">BERHASIL DICATAT</p>
           <h2>Terima kasih! {sent.kind === 'complaint' ? 'Keluhan' : 'Pesanan'} Anda sudah kami terima.</h2>
           <p>Simpan nomor referensi ini untuk memudahkan pengecekan:</p>
-          <strong>{sent.referenceNumber}</strong>
+          <div className="success-ref-copy">
+            <strong>{sent.referenceNumber}</strong>
+            <button type="button" onClick={copySuccessReference} aria-label="Salin nomor referensi">
+              {copiedReference ? <><Check size={14} /> Tersalin</> : <><Copy size={14} /> Salin</>}
+            </button>
+          </div>
           {sent.totalAmount && <p>Total: {currency(sent.totalAmount)}</p>}
           {sent.kind === 'order' && (
             <p className="success-wa-hint">Tautan pelacakan real-time juga dikirim ke nomor WhatsApp Anda.</p>
@@ -241,15 +272,15 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           <div className="customer-form-card">
             {catalogError && <p className="error" role="alert">{catalogError} <button type="button" onClick={loadCatalog}>Coba lagi</button></p>}
             {error && <p className="error" role="alert">{error}</p>}
-            <form onSubmit={mode === 'order' ? sendOrder : sendComplaint}>
+            <form onSubmit={mode === 'order' ? sendOrder : sendComplaint} onBlur={() => markTouched(mode)}>
               <div className="customer-form-row">
                 <div className="form-field">
                   <label htmlFor="f-name">Nama Anda</label>
-                  <input id="f-name" name="name" required minLength="2" placeholder="Contoh: Budi" />
+                  <input id="f-name" name="name" required minLength="2" placeholder="Contoh: Budi" aria-invalid={fieldInvalid('f-name')} onBlur={() => markTouched('f-name')} />
                 </div>
                 <div className="form-field">
                   <label htmlFor="f-phone">Nomor WhatsApp</label>
-                  <input id="f-phone" name="phone" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" />
+                  <input id="f-phone" name="phone" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" aria-invalid={fieldInvalid('f-phone')} onBlur={() => markTouched('f-phone')} />
                   <small className="input-help">Gunakan nomor aktif agar kami bisa menghubungi Anda.</small>
                 </div>
               </div>
@@ -424,12 +455,18 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                   </div>
                 </div>
               )}
-              <button className="customer-submit" type="submit">{mode === 'order' ? 'Kirim pesanan' : 'Kirim keluhan'} <span>→</span></button>
+              <button className="customer-submit" type="submit" disabled={submitting}>{submitting ? 'Mengirim…' : mode === 'order' ? 'Kirim pesanan' : 'Kirim keluhan'} <span>→</span></button>
             </form>
           </div>
         </section>
       )}
 
+      {mode === 'order' && orderCount > 0 && !sent && (
+        <div className="cart-sticky-bar">
+          <span><b>{orderCount}</b> item · {currency(orderTotal)}</span>
+          <button type="button" onClick={() => document.querySelector('.order-summary-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Ke ringkasan ↑</button>
+        </div>
+      )}
       <footer className="customer-footer">
         <b>SAMBAL JOELID</b>
         <span>Pedasnya kelewatan. Bikin nagih.</span>
