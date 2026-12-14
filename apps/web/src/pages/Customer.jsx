@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Headphones, MapPin, Minus, Package, Plus, Search, ShoppingCart } from 'lucide-react';
+import { Check, Copy, Headphones, MapPin, Minus, Package, Plus, RefreshCw, Search, ShoppingCart } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency } from '../utils/format.js';
 import TrackView from './TrackView.jsx';
@@ -103,9 +103,13 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const orderTotal = menus.reduce((sum, menu) => sum + menu.price * (quantities[menu.id] || 0), 0);
   const selectedMenus = useMemo(() => menus.filter(m => (quantities[m.id] || 0) > 0), [menus, quantities]);
   const selectedBranch = useMemo(() => branches.find(b => b.id === selectedBranchId), [branches, selectedBranchId]);
-  const fieldInvalid = (name) => {
+  const fieldError = (name) => {
     const field = document.getElementById(name);
-    return Boolean(field && !field.validity.valid && (submitAttempted || touched[name]));
+    if (!field || field.validity.valid || !(submitAttempted || touched[name])) return '';
+    if (field.validity.valueMissing) return 'Bagian ini wajib diisi.';
+    if (field.validity.patternMismatch) return 'Masukkan nomor WhatsApp yang valid, contoh 081234567890.';
+    if (field.validity.tooShort) return `Masukkan minimal ${field.minLength} karakter.`;
+    return 'Periksa kembali isian ini.';
   };
   const markTouched = (name) => setTouched(current => ({ ...current, [name]: true }));
 
@@ -272,16 +276,17 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           <div className="customer-form-card">
             {catalogError && <p className="error" role="alert">{catalogError} <button type="button" onClick={loadCatalog}>Coba lagi</button></p>}
             {error && <p className="error" role="alert">{error}</p>}
-            <form onSubmit={mode === 'order' ? sendOrder : sendComplaint} onBlur={() => markTouched(mode)}>
+            <form onSubmit={mode === 'order' ? sendOrder : sendComplaint}>
               <div className="customer-form-row">
                 <div className="form-field">
                   <label htmlFor="f-name">Nama Anda</label>
-                  <input id="f-name" name="name" required minLength="2" placeholder="Contoh: Budi" aria-invalid={fieldInvalid('f-name')} onBlur={() => markTouched('f-name')} />
+                  <input id="f-name" name="name" required minLength="2" placeholder="Contoh: Budi" aria-invalid={Boolean(fieldError('f-name'))} onBlur={() => markTouched('f-name')} />
+                  {fieldError('f-name') && <small className="field-error" role="alert">{fieldError('f-name')}</small>}
                 </div>
                 <div className="form-field">
                   <label htmlFor="f-phone">Nomor WhatsApp</label>
-                  <input id="f-phone" name="phone" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" aria-invalid={fieldInvalid('f-phone')} onBlur={() => markTouched('f-phone')} />
-                  <small className="input-help">Gunakan nomor aktif agar kami bisa menghubungi Anda.</small>
+                  <input id="f-phone" name="phone" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" aria-invalid={Boolean(fieldError('f-phone'))} onBlur={() => markTouched('f-phone')} />
+                  {fieldError('f-phone') ? <small className="field-error" role="alert">{fieldError('f-phone')}</small> : <small className="input-help">Gunakan nomor aktif agar kami bisa menghubungi Anda.</small>}
                 </div>
               </div>
 
@@ -291,6 +296,8 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                   id="f-branch"
                   name="branch"
                   required={mode === 'order'}
+                  aria-invalid={Boolean(fieldError('f-branch'))}
+                  onBlur={() => markTouched('f-branch')}
                   value={selectedBranchId}
                   onChange={e => setSelectedBranchId(e.target.value)}
                 >
@@ -301,6 +308,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                     </option>
                   ))}
                 </select>
+                {fieldError('f-branch') && <small className="field-error" role="alert">{fieldError('f-branch')}</small>}
                 {selectedBranch?.address && (
                   <small className="input-help branch-address-hint">
                     <MapPin size={12} /> Alamat cabang: {selectedBranch.address}
@@ -432,7 +440,8 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                   </div>
                   <div className="form-field">
                     <label htmlFor="f-desc">Ceritakan keluhan Anda</label>
-                    <textarea id="f-desc" name="description" required minLength="10" maxLength="2000" placeholder="Ceritakan pengalaman Anda secara detail..." />
+                    <textarea id="f-desc" name="description" required minLength="10" maxLength="2000" placeholder="Ceritakan pengalaman Anda secara detail..." aria-invalid={Boolean(fieldError('f-desc'))} onBlur={() => markTouched('f-desc')} />
+                    {fieldError('f-desc') && <small className="field-error" role="alert">{fieldError('f-desc')}</small>}
                   </div>
                 </>
               )}
@@ -455,7 +464,10 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                   </div>
                 </div>
               )}
-              <button className="customer-submit" type="submit" disabled={submitting}>{submitting ? 'Mengirim…' : mode === 'order' ? 'Kirim pesanan' : 'Kirim keluhan'} <span>→</span></button>
+              <button className="customer-submit" type="submit" disabled={submitting}>
+                {submitting && <RefreshCw size={16} className="btn-spinner" aria-hidden="true" />}
+                {submitting ? 'Mengirim...' : mode === 'order' ? 'Kirim pesanan' : 'Kirim keluhan'} <span>→</span>
+              </button>
             </form>
           </div>
         </section>

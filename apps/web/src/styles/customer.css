@@ -388,6 +388,25 @@ main:has(.customer-page) { max-width: none; padding: 0; }
   .cart-sticky-bar button { min-height: 44px; padding: 8px 12px; border: 1px solid #F5C419; border-radius: 6px; background: #F5C419; color: #143D26; font-weight: 700; }
   .track-ref-row h2 { overflow-wrap: anywhere; }
 }
+
+.field-error { display: block; color: #8f2416; font-size: .7rem; line-height: 1.4; font-weight: 600; }
+.customer-form-card input[aria-invalid="true"], .customer-form-card select[aria-invalid="true"], .customer-form-card textarea[aria-invalid="true"] { border-color: #B64123; }
+.customer-form-card input[aria-invalid="true"] { padding-right: 42px; background-image: radial-gradient(circle, #B64123 0 5px, transparent 5.5px); background-repeat: no-repeat; background-position: right 14px center; }
+.customer-submit .btn-spinner { animation: spin .8s linear infinite; }
+.track-ref-row { min-width: 0; }
+.track-ref-row h2 { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; font-family: 'DM Mono', monospace; font-variant-numeric: tabular-nums; }
+.track-step.done .track-step-marker { background: #0B5E31; border-color: #0B5E31; }
+.track-step.current .track-step-title b { color: #0B5E31; font-weight: 800; }
+.track-step.upcoming .track-step-marker { color: #62574c; background: #f4f0e7; border-color: #a79a83; }
+.track-step.upcoming .track-step-title b, .track-step.upcoming .track-step-body small { color: #62574c; }
+.track-step.current:not(.cancelled) .track-step-marker { box-shadow: 0 0 0 4px rgba(11, 94, 49, .2); }
+.track-step:not(:last-child)::before { width: 3px; }
+.track-status-col .status-badge { border: 1px solid currentColor; }
+@media (max-width: 380px) {
+  .track-summary-card, .track-stepper-card { padding: 15px; }
+  .track-ref-row { gap: 7px; }
+  .track-copy-btn { min-height: 40px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .track-live-pill.online .track-live-dot { animation: none; }
 }

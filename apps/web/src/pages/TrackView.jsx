@@ -320,7 +320,7 @@ export default function TrackView({ initialReference = '', initialToken = '', on
                 {steps.map((step, index) => (
                   <li
                     key={step.key}
-                    className={`track-step ${step.done ? 'done' : ''} ${step.current ? 'current' : ''} ${step.cancelled ? 'cancelled' : ''}`}
+                    className={`track-step ${step.done ? 'done' : 'upcoming'} ${step.current ? 'current' : ''} ${step.cancelled ? 'cancelled' : ''}`}
                   >
                     <div className="track-step-marker">
                       {step.cancelled ? <XCircle size={16} /> : step.done ? <CheckCircle2 size={16} /> : <span>{index + 1}</span>}
