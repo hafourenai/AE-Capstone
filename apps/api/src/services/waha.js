@@ -41,7 +41,7 @@ export class WAHAClient {
   }
 
   async checkHealth() {
-    const response = await fetch(`${this.baseUrl}/api/sessions`, {
+    const response = await fetch(`${this.baseUrl}/api/sessions?all=true`, {
       headers: { 'X-Api-Key': this.apiKey },
     });
     if (!response.ok) throw new Error(`WAHA health check failed: ${response.status}`);

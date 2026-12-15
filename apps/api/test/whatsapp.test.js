@@ -10,6 +10,19 @@ import { detectIntentHint, normalizeAIOutput, selectRelevantMenus, parseAIComple
 import { normalizeCatalogCsv } from '../src/services/catalog.js';
 import { CartManager, resolveMenu, resolveBranch, parseBranchFromText, parseNameFromText } from '../src/services/cartManager.js';
 
+test('WAHA health includes stopped sessions for accurate session diagnostics', async (t) => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl;
+  globalThis.fetch = async url => {
+    requestedUrl = url;
+    return { ok: true, json: async () => [{ name: 'bot', status: 'STOPPED' }] };
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const client = new WAHAClient('http://127.0.0.1:3000', 'secret', 'bot');
+  assert.equal((await client.checkHealth())[0].status, 'STOPPED');
+  assert.equal(requestedUrl, 'http://127.0.0.1:3000/api/sessions?all=true');
+});
+
 function temporaryDatabase(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sambal-joelid-'));
   const db = openDatabase(path.join(directory, 'test.sqlite'));

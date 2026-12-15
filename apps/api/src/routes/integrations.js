@@ -1,5 +1,6 @@
 import express from 'express';
 import { IncomingPipeline, verifyWebhookSignature } from '../webhook.js';
+import { normalize } from '../normalize.js';
 
 export function createIntegrationsRouter({ waha, env, messagePipeline, llm, llmHealthCheckedAt, lastWebhookAt, refreshLLMHealth }) {
   const router = express.Router();
@@ -26,22 +27,36 @@ export function createIntegrationsRouter({ waha, env, messagePipeline, llm, llmH
   router.get('/admin/integrations/health', async (_req, res) => {
     const latestInbound = res.locals.db.prepare("SELECT MAX(created_at) AS value FROM whatsapp_messages WHERE direction='INBOUND'").get().value;
     const webhookSeenAt = lastWebhookAt.value || latestInbound;
+    const seenTimestamp = webhookSeenAt ? Date.parse(String(webhookSeenAt).includes('T')
+      ? webhookSeenAt : `${String(webhookSeenAt).replace(' ', 'T')}Z`) : NaN;
+    const webhookAgeSeconds = Number.isFinite(seenTimestamp) ? Math.max(0, Math.floor((Date.now() - seenTimestamp) / 1000)) : null;
     const llmStatus = llm.healthy === true ? 'ONLINE' : llm.healthy === false ? 'OFFLINE' : 'UNKNOWN';
     const base = {
-      webhook: webhookSeenAt ? 'RECEIVING' : 'UNKNOWN',
+      webhook: webhookAgeSeconds === null ? 'UNKNOWN' : webhookAgeSeconds <= 300 ? 'RECEIVING' : 'IDLE',
       lastWebhookAt: webhookSeenAt,
+      webhookAgeSeconds,
       llm: llmStatus,
       llmCheckedAt: llmHealthCheckedAt.value,
       degraded: llm.healthy === false,
     };
+    let timeout;
     try {
       const sessions = await Promise.race([
         waha.checkHealth(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('WAHA_TIMEOUT')), 4000)),
+        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('WAHA_TIMEOUT')), 4000); }),
       ]);
-      res.json({ ...base, waha: 'ONLINE', sessions: Array.isArray(sessions) ? sessions.length : undefined });
+      const session = Array.isArray(sessions) ? sessions.find(item => item.name === env.wahaSession) : null;
+      const working = session?.status === 'WORKING';
+      res.status(working ? 200 : 503).json({
+        ...base, waha: working ? 'ONLINE' : 'OFFLINE', degraded: base.degraded || !working,
+        sessions: Array.isArray(sessions) ? sessions.length : 0,
+        sessionName: env.wahaSession, sessionStatus: session?.status || 'MISSING',
+        ...(!working ? { message: `Sesi WhatsApp ${env.wahaSession} belum aktif (${session?.status || 'MISSING'}). Periksa sesi dan QR di WAHA.` } : {}),
+      });
     } catch (error) {
-      res.status(503).json({ ...base, waha: 'OFFLINE', message: 'Integrasi WhatsApp sedang bermasalah. Periksa WAHA dan konfigurasi webhook.' });
+      res.status(503).json({ ...base, waha: 'OFFLINE', degraded: true, message: 'Integrasi WhatsApp sedang bermasalah. Periksa WAHA dan konfigurasi webhook.' });
+    } finally {
+      clearTimeout(timeout);
     }
   });
 
@@ -76,22 +91,23 @@ export function createMessagePipeline({ db, waha, io, bot, stateStore, templates
     db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
       .run(conversationId, messageId, 'INBOUND', 'CUSTOMER', content);
     db.prepare('UPDATE whatsapp_conversations SET last_message_at = CURRENT_TIMESTAMP WHERE id = ?').run(conversationId);
+    io.to('admins').emit('whatsapp:message-received', { conversationId, sender: 'CUSTOMER' });
   }
 
   async function markHandoff(conversationId, chatId, text) {
     const crypto = await import('node:crypto');
     db.prepare("UPDATE whatsapp_conversations SET state='WAITING_ADMIN', paused_until=NULL, handoff=1, bot_state='HANDOFF', updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .run(conversationId);
+    io.to('admins').emit('whatsapp:conversation-updated', { conversationId, state: 'WAITING_ADMIN' });
     await waha.sendMessage(chatId, text);
     db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
       .run(conversationId, `outbound-${crypto.randomUUID()}`, 'OUTBOUND', 'AI', text);
-    io.to('admins').emit('whatsapp:conversation-updated', { conversationId, state: 'WAITING_ADMIN' });
+    io.to('admins').emit('whatsapp:message-received', { conversationId, sender: 'AI' });
   }
 
   async function sendStored(conversationId, chatId, text) {
     if (!text) return;
     const crypto = await import('node:crypto');
-    const { normalize } = await import('./normalize.js');
     const min = Math.max(0, Math.min(env.replyDelayMinMs, env.replyDelayMaxMs));
     const max = Math.max(min, env.replyDelayMaxMs);
     const delay = min + Math.floor(Math.random() * (max - min + 1));
@@ -111,7 +127,6 @@ export function createMessagePipeline({ db, waha, io, bot, stateStore, templates
     db,
     delayMs: env.whatsappDebounceMs,
     processBatch: async ({ phone, chatId, raw: incomingRaw, messageIds }) => {
-      const { normalize } = await import('./normalize.js');
       const raw = String(incomingRaw ?? '').toLowerCase();
       const { id: conversationId, previousLastMessageAt } = upsertConversation(phone, chatId);
       saveInbound(conversationId, messageIds[0], raw);
@@ -154,10 +169,13 @@ export function createMessagePipeline({ db, waha, io, bot, stateStore, templates
           layer: result.layer,
         });
       }
+      if (result?.handoff) {
+        const { state } = db.prepare('SELECT state FROM whatsapp_conversations WHERE id = ?').get(conversationId);
+        io.to('admins').emit('whatsapp:conversation-updated', { conversationId, state });
+      }
       if (result?.reply) await sendStored(conversationId, chatId, result.reply);
     },
     onUnsupported: async ({ phone, chatId, messageId, raw }) => {
-      const { normalize } = await import('./normalize.js');
       const { id: conversationId } = upsertConversation(phone, chatId);
       const content = raw || '[media]';
       saveInbound(conversationId, messageId, content);

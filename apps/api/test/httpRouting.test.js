@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { io as ioClient } from 'socket.io-client';
+
+test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authentication', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sambal-routing-'));
+  const reservation = http.createServer();
+  await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
+  const port = reservation.address().port;
+  await new Promise(resolve => reservation.close(resolve));
+  const secret = 'routing-test-webhook-secret';
+  // Local WAHA stand-in: these tests must never send real WhatsApp messages.
+  const waha = http.createServer((_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise(resolve => waha.listen(0, '127.0.0.1', resolve));
+  const child = spawn(process.execPath, ['src/index.js'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    env: {
+      ...process.env,
+      NODE_ENV: 'test', PORT: String(port),
+      CUSTOMER_MODULE_DB_PATH: path.join(directory, 'test.sqlite'),
+      JWT_SECRET: 'routing-test-jwt-secret',
+      ADMIN_EMAIL: 'routing@example.test', ADMIN_PASSWORD: 'routing-test-password',
+      WAHA_API_KEY: 'routing-test-key', WAHA_WEBHOOK_SECRET: secret,
+      WAHA_SESSION_NAME: 'routing-test-session', WAHA_BASE_URL: `http://127.0.0.1:${waha.address().port}`,
+      WHATSAPP_DEBOUNCE_MS: '0', WHATSAPP_REPLY_DELAY_MIN_MS: '0', WHATSAPP_REPLY_DELAY_MAX_MS: '0',
+      AI_BASE_URL: 'http://127.0.0.1:1/v1', GROQ_ENABLED: 'false', GROQ_API_KEYS: '',
+      MENU_CSV_URL: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  child.stderr.on('data', chunk => { output += chunk; });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise(resolve => child.once('exit', resolve));
+      child.kill();
+      await exited;
+    }
+    await new Promise(resolve => waha.close(resolve));
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${port}/api/v1`;
+  const deadline = Date.now() + 15_000;
+  while (!output.includes('API listening')) {
+    assert.equal(child.exitCode, null, output);
+    assert.ok(Date.now() < deadline, `API did not start: ${output}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const post = (route, body, headers = {}) => fetch(`${base}${route}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body,
+  });
+
+  await t.test('invalid public order reaches validation, not admin auth', async () => {
+    const response = await post('/public/orders', '{}');
+    assert.equal(response.status, 422);
+    assert.equal((await response.json()).error, 'VALIDATION_ERROR');
+  });
+  await t.test('invalid public complaint reaches validation', async () => {
+    assert.equal((await post('/public/complaints', '{}')).status, 422);
+  });
+  await t.test('unsigned webhook is rejected by HMAC verification', async () => {
+    const response = await post('/integrations/waha/webhook', '{}');
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, 'INVALID_SIGNATURE');
+  });
+  await t.test('signed webhook is accepted without an admin token', async () => {
+    const body = JSON.stringify({ event: 'session.status', session: 'routing-test-session' });
+    const response = await post('/integrations/waha/webhook', body, {
+      'X-Webhook-Hmac-Algorithm': 'sha512',
+      'X-Webhook-Hmac': crypto.createHmac('sha512', secret).update(body).digest('hex'),
+    });
+    assert.equal(response.status, 200);
+  });
+  await t.test('all admin route groups still require authentication', async () => {
+    for (const route of ['/admin/menus', '/admin/branches', '/admin/settings', '/admin/failed-messages',
+      '/admin/orders', '/admin/complaints', '/admin/dashboard', '/admin/whatsapp/conversations', '/admin/integrations/health']) {
+      assert.equal((await fetch(`${base}${route}`)).status, 401, route);
+    }
+  });
+  let token;
+  await t.test('authenticated admin can access records', async () => {
+    const login = await post('/auth/login', JSON.stringify({ email: 'routing@example.test', password: 'routing-test-password' }));
+    ({ token } = await login.json());
+    assert.ok(token);
+    const response = await fetch(`${base}/admin/orders`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(response.status, 200);
+  });
+  await t.test('signed text reaches the real bot and streams inbound and reply to an authenticated admin', async () => {
+    const socket = ioClient(`http://127.0.0.1:${port}`, { auth: { token }, reconnection: false });
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Admin socket connection timed out')), 5000);
+        socket.on('connect', () => { clearTimeout(timer); resolve(); });
+        socket.on('connect_error', error => { clearTimeout(timer); reject(error); });
+      });
+      const events = [];
+      let timer;
+      const replyReceived = new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`Bot reply timed out: ${output}`)), 5000);
+        socket.on('whatsapp:message-received', event => {
+          events.push(event);
+          if (event.sender === 'AI') { clearTimeout(timer); resolve(event); }
+        });
+      });
+      try {
+        const body = JSON.stringify({ event: 'message', session: 'routing-test-session', payload: {
+          id: 'routing-inbound-1', from: '628123456789@c.us', body: 'halo', fromMe: false,
+        } });
+        const response = await post('/integrations/waha/webhook', body, {
+          'X-Webhook-Hmac-Algorithm': 'sha512',
+          'X-Webhook-Hmac': crypto.createHmac('sha512', secret).update(body).digest('hex'),
+        });
+        assert.equal(response.status, 200);
+        const reply = await replyReceived;
+        assert.equal(events[0].sender, 'CUSTOMER');
+        const conversation = await (await fetch(`${base}/admin/whatsapp/conversations/${reply.conversationId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })).json();
+        assert.equal(conversation.messages[0].content, 'halo');
+        assert.equal(conversation.messages[1].sender_type, 'AI');
+        assert.ok(conversation.messages[1].content.length > 0);
+      } finally {
+        clearTimeout(timer);
+        // Consume any pending rejection if an earlier HTTP assertion failed.
+        replyReceived.catch(() => {});
+      }
+    } finally {
+      socket.close();
+    }
+  });
+});

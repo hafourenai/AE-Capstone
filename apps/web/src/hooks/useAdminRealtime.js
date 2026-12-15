@@ -1,11 +1,18 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import { API, request } from '../api/client.js';
 
-export function useAdminRealtime(token, load, openDetailRef, setDetail) {
+export function useAdminRealtime(token, load, openDetailRef, setDetail, onUnauthorized) {
+  const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (!token) return;
     const socket = io(API.replace('/api/v1', ''), { auth: { token } });
+    socket.on('connect', () => { setConnected(true); load(); });
+    socket.on('disconnect', () => setConnected(false));
+    socket.on('connect_error', error => {
+      setConnected(false);
+      if (error.message === 'unauthorized') onUnauthorized?.();
+    });
     const handleEvent = (ev) => (payload) => {
       load();
       const active = openDetailRef.current;
@@ -23,6 +30,7 @@ export function useAdminRealtime(token, load, openDetailRef, setDetail) {
     };
     ['order:new', 'order:updated', 'complaint:new', 'complaint:updated',
       'whatsapp:conversation-updated', 'whatsapp:message-received'].forEach(ev => socket.on(ev, handleEvent(ev)));
-    return () => socket.disconnect();
-  }, [token, load]);
+    return () => { socket.disconnect(); setConnected(false); };
+  }, [token, load, onUnauthorized]);
+  return connected;
 }

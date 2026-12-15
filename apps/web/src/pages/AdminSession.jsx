@@ -66,7 +66,7 @@ export default function AdminSession({ token, onLogout }) {
         .catch(e => {
           if (sequence !== loadSequence.current) return;
           if (e.status === 401) onLogout();
-          else setHealth({ waha: 'OFFLINE', message: e.message });
+          else setHealth(e.payload || { waha: 'OFFLINE', message: e.message });
         });
       return;
     }
@@ -88,7 +88,7 @@ export default function AdminSession({ token, onLogout }) {
     return () => { loadSequence.current += 1; document.removeEventListener('visibilitychange', refresh); };
   }, [load]);
 
-  useAdminRealtime(token, load, openDetailRef, setDetail);
+  const realtimeConnected = useAdminRealtime(token, load, openDetailRef, setDetail, onLogout);
 
   // Reset data dan detail saat berpindah tab
   const switchKind = (next) => {
@@ -286,7 +286,7 @@ export default function AdminSession({ token, onLogout }) {
           </div>
         </div>
         <div className="sidebar-foot">
-          <span className="online-dot" /> Sistem online
+          <span className="online-dot" style={{ opacity: realtimeConnected ? 1 : 0.3 }} /> {realtimeConnected ? 'Realtime terhubung' : 'Realtime terputus'}
           <button onClick={onLogout}>Keluar →</button>
         </div>
       </aside>
@@ -312,13 +312,13 @@ export default function AdminSession({ token, onLogout }) {
             <div className={`integration-status ${health?.waha === 'ONLINE' && !health?.degraded ? 'healthy' : 'degraded'}`}>
               <Wifi />
               <div>
-                <b>Integrasi WhatsApp: {health?.waha || 'Memeriksa...'} · LLM: {health?.llm || 'Memeriksa...'}</b>
+                <b>Integrasi WhatsApp: {health?.waha || 'Memeriksa...'}{health?.sessionStatus ? ` (${health.sessionStatus})` : ''} · LLM: {health?.llm || 'Memeriksa...'}</b>
                 <span>
-                  {health?.degraded
+                  {health?.message || (health?.llm === 'OFFLINE'
                     ? 'Mode degradasi: LLM offline. Bot hanya memakai aturan dan pencocokan menu, lalu handoff bila perlu.'
                     : health?.waha === 'ONLINE'
-                      ? 'WAHA dapat diakses. Pesan masuk dipantau secara real-time.'
-                      : health?.message || 'Status sedang diperiksa.'}
+                      ? `Sesi WhatsApp aktif. ${health.webhook === 'RECEIVING' ? 'Webhook menerima aktivitas terbaru.' : health.webhook === 'IDLE' ? 'Tidak ada aktivitas webhook dalam 5 menit terakhir.' : 'Belum ada aktivitas webhook terpantau.'}`
+                      : 'Status sedang diperiksa.')}
                 </span>
               </div>
             </div>

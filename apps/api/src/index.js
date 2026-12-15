@@ -115,13 +115,15 @@ const authMiddleware = auth(env.jwtSecret);
 
 api.use(createSystemRouter({ env }));
 api.use(createPublicRouter({ db, catalog }));
-api.use(authMiddleware, createCatalogRouter({ catalog, menuMatcher }));
-api.use(authMiddleware, createBranchRouter({ db }));
-api.use(authMiddleware, createSettingsRouter({ db }));
-api.use(authMiddleware, createLearningRouter({ db, messageLogger, env }));
+// Protect only admin URLs, including admin routes in mixed public/admin routers.
+api.use('/admin', authMiddleware);
+api.use(createCatalogRouter({ catalog, menuMatcher }));
+api.use(createBranchRouter({ db }));
+api.use(createSettingsRouter({ db }));
+api.use(createLearningRouter({ db, messageLogger, env }));
 api.use(createRecordsRouter({ db, waha, io, trackNs, templates, publicWebUrl: env.publicWebUrl }));
-api.use(authMiddleware, createDashboardRouter({ db }));
-api.use(authMiddleware, createWhatsAppRouter({ db, waha, io, env }));
+api.use(createDashboardRouter({ db }));
+api.use(createWhatsAppRouter({ db, waha, io, env }));
 
 api.use((req, res, next) => { res.locals.db = db; next(); });
 api.use(createIntegrationsRouter({ waha, env, messagePipeline, llm, llmHealthCheckedAt, lastWebhookAt, refreshLLMHealth }));
