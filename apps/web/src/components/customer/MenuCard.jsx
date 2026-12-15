@@ -1,10 +1,9 @@
 import { Minus, Plus } from 'lucide-react';
 import { currency } from '../../utils/format.js';
 
-export default function MenuCard({ menu, quantity, onQuantityChange }) {
+export default function MenuCard({ menu, quantity, onQuantityChange, note = '', onNoteChange }) {
   return (
     <article className={`menu cj-menu-card ${quantity > 0 ? 'selected' : ''}`}>
-      <div className="cj-menu-art" aria-hidden="true"><span>JOELID</span></div>
       <div className="menu-info">
         <b>{menu.name}</b>
         {menu.description && <small className="menu-desc">{menu.description}</small>}
@@ -21,6 +20,11 @@ export default function MenuCard({ menu, quantity, onQuantityChange }) {
           <button type="button" className="menu-add-btn" onClick={() => onQuantityChange(menu.id, 1)} aria-label={`Tambah ${menu.name}`}><Plus size={15} /> Tambah</button>
         )}
       </div>
+      {quantity > 0 && <div className="form-field cj-item-note">
+        <label htmlFor={`cj-note-${menu.id}`}>Catatan menu (opsional)</label>
+        <textarea id={`cj-note-${menu.id}`} maxLength={100} rows={2} value={note} onChange={event => onNoteChange(menu.id, event.target.value)} placeholder="Contoh: Sambal dipisah, tanpa lalapan" />
+        <small className="input-help">Berlaku untuk {quantity} porsi {menu.name}. Boleh dikosongkan.</small>
+      </div>}
     </article>
   );
 }

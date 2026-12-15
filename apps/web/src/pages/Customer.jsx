@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Headphones, MapPin, Package, RefreshCw, Search } from 'lucide-react';
+import { Check, Copy, Headphones, MapPin, Package, RefreshCw, Search, ShoppingCart } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency } from '../utils/format.js';
+import { buildOrderNotes, ORDER_NOTES_LIMIT } from '../utils/customerOrderNotes.js';
 import CustomerHeader from '../components/customer/CustomerHeader.jsx';
 import MenuCard from '../components/customer/MenuCard.jsx';
 import CartDrawer from '../components/customer/CartDrawer.jsx';
+import DeliveryFields from '../components/customer/DeliveryFields.jsx';
 import TrackView from './TrackView.jsx';
 
 export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyncTrack }) {
@@ -23,6 +25,10 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [submitting, setSubmitting] = useState(false);
   const [copiedReference, setCopiedReference] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
+  const [address, setAddress] = useState('');
+  const [location, setLocation] = useState(null);
+  const [itemNotes, setItemNotes] = useState({});
+  const [orderNote, setOrderNote] = useState('');
 
   const loadCatalog = useCallback(() => {
     setCatalogLoading(true);
@@ -54,6 +60,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       .filter(i => i.quantity > 0);
     if (!items.length) { setError('Pilih minimal satu menu sebelum mengirim pesanan.'); return; }
     try {
+      const notes = buildOrderNotes({ address, locationUrl: location?.url, menus, quantities, itemNotes, orderNote });
       setError('');
       setSubmitting(true);
       const created = await request('/public/orders', {
@@ -62,7 +69,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           customerName: fd.get('name'),
           customerPhone: fd.get('phone'),
           branchId: fd.get('branch'),
-          notes: fd.get('notes'),
+          notes,
           items,
         }),
       });
@@ -116,6 +123,14 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
     return 'Periksa kembali isian ini.';
   };
   const markTouched = (name) => setTouched(current => ({ ...current, [name]: true }));
+  const setItemNote = (menuId, value) => setItemNotes(current => ({ ...current, [menuId]: value }));
+  const notesPreview = useMemo(() => {
+    try {
+      return { text: buildOrderNotes({ address, locationUrl: location?.url, menus, quantities, itemNotes, orderNote }), error: '' };
+    } catch (error) {
+      return { text: '', error: error.message };
+    }
+  }, [address, location, menus, quantities, itemNotes, orderNote]);
 
   const categoryList = useMemo(() => {
     const preferredOrder = [
@@ -224,7 +239,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
               <h1>Yang pedas,<br /><em>yang berkesan.</em></h1>
               <p>Mau pesan yang bikin nagih, pantau progres pesanan, atau sampaikan keluhan? Kami siap bantu.</p>
               <div className="customer-hero-actions">
-                <button onClick={() => document.querySelector('.cj-catalog-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Lihat menu <span>↓</span></button>
+                <button onClick={() => navigate('order')}>Pesan sekarang <span>→</span></button>
                 <button onClick={() => navigate('complaint')}>Sampaikan keluhan <span>↗</span></button>
                 <button className="hero-track-btn" onClick={() => navigate('track')}>Lacak status <span>↗</span></button>
               </div>
@@ -240,6 +255,11 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
             <p>Pilih kebutuhan Anda, kami urus sisanya.</p>
           </section>
           <section className="customer-choices three-cols" aria-label="Layanan pelanggan">
+            <button className="customer-choice" onClick={() => navigate('order')}>
+              <span className="customer-choice-icon"><ShoppingCart size={27} /></span>
+              <span><small>PILIH MENU FAVORIT</small><b>Pesan makanan</b><span>Pilih menu, isi detail penerima dan alamat, lalu kirim pesanan.</span></span>
+              <span className="customer-choice-arrow">↗</span>
+            </button>
             <button className="customer-choice" onClick={() => navigate('complaint')}>
               <span className="customer-choice-icon"><Headphones size={27} /></span>
               <span><small>KAMI MENDENGAR</small><b>Sampaikan keluhan</b><span>Ceritakan pengalaman Anda agar kami bisa lebih baik.</span></span>
@@ -250,15 +270,6 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
               <span><small>PANTAU REAL-TIME</small><b>Lacak status</b><span>Lihat progres pesanan atau tindak lanjut keluhan Anda.</span></span>
               <span className="customer-choice-arrow">↗</span>
             </button>
-          </section>
-          <section className="customer-form-card cj-catalog-card">
-            {catalogError && <p className="error" role="alert">{catalogError} <button type="button" onClick={loadCatalog}>Coba lagi</button></p>}
-            {error && <p className="error" role="alert">{error}</p>}
-            <div className="customer-form-section">
-              <div className="customer-menu-header"><div><p className="eyebrow">DARI DAPUR JOELID</p><h2>Pilih yang bikin nagih</h2><p>Menu favorit siap kamu racik ke keranjang.</p></div><div className="customer-menu-search"><Search size={15} /><input type="text" placeholder="Cari menu favorit..." value={menuQuery} onChange={e => setMenuQuery(e.target.value)} />{menuQuery && <button type="button" onClick={() => setMenuQuery('')} aria-label="Reset pencarian">×</button>}</div></div>
-              {categoryList.length > 1 && <div className="customer-category-pills" role="tablist" aria-label="Filter kategori menu"><button type="button" className={`cat-pill ${activeCategory === '' ? 'active' : ''}`} onClick={() => setActiveCategory('')}>Semua ({menus.length})</button>{orderCount > 0 && <button type="button" className={`cat-pill selected-pill ${activeCategory === '__SELECTED__' ? 'active' : ''}`} onClick={() => setActiveCategory(activeCategory === '__SELECTED__' ? '' : '__SELECTED__')}>Dipilih ({selectedMenus.length})</button>}{categoryList.map(cat => <button key={cat} type="button" className={`cat-pill ${activeCategory === cat ? 'active' : ''}`} onClick={() => setActiveCategory(activeCategory === cat ? '' : cat)}>{cat}</button>)}</div>}
-              <div className="menu-groups">{catalogLoading && !menus.length ? <div className="cj-skeleton" role="status">Menu favorit segera hadir…</div> : Object.entries(groupedMenus).map(([category, items]) => <div key={category} className="menu-group-block"><div className="menu-group-head"><h3 className="menu-group-title">{category}</h3><span className="menu-group-count">{items.length} menu</span></div><div className="menu-list">{items.map(menu => <MenuCard key={menu.id} menu={menu} quantity={quantities[menu.id] || 0} onQuantityChange={setQuantity} />)}</div></div>)}{menus.length > 0 && !Object.keys(groupedMenus).length && <p className="menu-empty-filter">Tidak ada menu yang cocok. <button type="button" className="link-reset-btn" onClick={() => { setMenuQuery(''); setActiveCategory(''); }}>Tampilkan semua menu</button></p>}{!catalogLoading && !catalogError && !menus.length && <p className="menu-empty-filter">Menu belum tersedia. Silakan coba lagi nanti.</p>}</div>
-            </div>
           </section>
         </section>
       ) : (
@@ -275,19 +286,27 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           <div className="customer-form-card">
             {catalogError && <p className="error" role="alert">{catalogError} <button type="button" onClick={loadCatalog}>Coba lagi</button></p>}
             {error && <p className="error" role="alert">{error}</p>}
-            <form onSubmit={mode === 'order' ? sendOrder : sendComplaint}>
+            <form onSubmit={mode === 'order' ? sendOrder : sendComplaint} onInvalid={() => setSubmitAttempted(true)}>
               <div className="customer-form-row">
                 <div className="form-field">
                   <label htmlFor="f-name">Nama Anda</label>
-                  <input id="f-name" name="name" required minLength="2" placeholder="Contoh: Budi" aria-invalid={Boolean(fieldError('f-name'))} onBlur={() => markTouched('f-name')} />
+                  <input id="f-name" name="name" required minLength="2" maxLength="100" autoComplete="name" placeholder="Contoh: Budi" aria-invalid={Boolean(fieldError('f-name'))} onBlur={() => markTouched('f-name')} />
                   {fieldError('f-name') && <small className="field-error" role="alert">{fieldError('f-name')}</small>}
                 </div>
                 <div className="form-field">
                   <label htmlFor="f-phone">Nomor WhatsApp</label>
-                  <input id="f-phone" name="phone" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" aria-invalid={Boolean(fieldError('f-phone'))} onBlur={() => markTouched('f-phone')} />
-                  {fieldError('f-phone') ? <small className="field-error" role="alert">{fieldError('f-phone')}</small> : <small className="input-help">Gunakan nomor aktif agar kami bisa menghubungi Anda.</small>}
+                  <input id="f-phone" name="phone" type="tel" autoComplete="tel" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" aria-describedby="cj-phone-help" aria-invalid={Boolean(fieldError('f-phone'))} onBlur={() => markTouched('f-phone')} />
+                  <small className="input-help" id="cj-phone-help">Wajib gunakan nomor WhatsApp asli milik Anda yang aktif dan dapat dihubungi. Jangan gunakan nomor palsu / nomor contoh. Konfirmasi dan tautan pelacakan dikirim ke nomor ini.</small>
+                  {fieldError('f-phone') && <small className="field-error" role="alert">{fieldError('f-phone')}</small>}
                 </div>
               </div>
+
+              {mode === 'order' && <>
+                <label className="cj-phone-confirm"><input type="checkbox" name="phoneConfirmed" required />
+                  <span>Saya memastikan nomor WhatsApp di atas benar, milik saya, aktif, dan dapat dihubungi.</span>
+                </label>
+                <DeliveryFields address={address} onAddressChange={setAddress} location={location} onLocationChange={setLocation} />
+              </>}
 
               <div className="form-field">
                 <label htmlFor="f-branch">Cabang</label>
@@ -321,7 +340,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                     <div className="customer-menu-header">
                       <div>
                         <h2>Pilih menu favorit</h2>
-                        <p>Klik <b>+ Tambah</b> pada menu yang ingin dipesan, lalu sesuaikan jumlahnya.</p>
+                        <p>Klik <b>+ Tambah</b>, atur jumlah, lalu isi catatan menu bila perlu. Catatan bersifat opsional.</p>
                       </div>
                       <div className="customer-menu-search">
                         <Search size={14} />
@@ -378,7 +397,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                           <div className="menu-list">
                             {items.map(m => {
                               const qty = quantities[m.id] || 0;
-                              return <MenuCard key={m.id} menu={m} quantity={qty} onQuantityChange={setQuantity} />;
+                              return <MenuCard key={m.id} menu={m} quantity={qty} onQuantityChange={setQuantity} note={itemNotes[m.id] || ''} onNoteChange={setItemNote} />;
                             })}
                           </div>
                         </div>
@@ -395,8 +414,9 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                     </div>
                   </div>
                   <div className="form-field">
-                    <label htmlFor="f-notes">Catatan untuk pesanan</label>
-                    <textarea id="f-notes" name="notes" maxLength="500" placeholder="Contoh: Tidak terlalu pedas (opsional)" />
+                    <label htmlFor="f-notes">Catatan umum (opsional)</label>
+                    <textarea id="f-notes" name="notes" maxLength="150" value={orderNote} onChange={event => setOrderNote(event.target.value)} placeholder="Contoh: Hubungi saat tiba di depan pagar" />
+                    <small className="input-help">Catatan khusus makanan ada di masing-masing menu setelah ditambahkan.</small>
                   </div>
                 </>
               ) : (
@@ -425,7 +445,8 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                     <div className="selected-items-list">
                       {selectedMenus.map(m => (
                         <span key={m.id} className="selected-item-chip">
-                          <b>{m.name}</b> × {quantities[m.id]}
+                          <b>{m.name}</b> × {quantities[m.id]} · {currency(m.price * quantities[m.id])}
+                          {itemNotes[m.id]?.trim() && <small>Catatan: {itemNotes[m.id].trim()}</small>}
                           <button type="button" onClick={() => setQuantity(m.id, 0)} aria-label={`Hapus ${m.name} dari pesanan`}>×</button>
                         </span>
                       ))}
@@ -435,6 +456,8 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                     <span><b>{orderCount}</b> item dipilih</span>
                     <strong>{currency(orderTotal)}</strong>
                   </div>
+                  <small className="input-help">Alamat / lokasi dan catatan dikirim bersama pesanan. Batas gabungan {ORDER_NOTES_LIMIT} karakter{notesPreview.text ? ` · ${notesPreview.text.length} terpakai` : ''}.</small>
+                  {notesPreview.error && (address.trim() || location || submitAttempted) && <p className="field-error" role="alert">{notesPreview.error}</p>}
                 </div>
               )}
               <button className="customer-submit" type="submit" disabled={submitting}>
@@ -452,7 +475,15 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           <button type="button" onClick={() => setCartOpen(true)}>Lihat keranjang →</button>
         </div>
       )}
-      <CartDrawer open={cartOpen} items={selectedMenus} quantities={quantities} total={orderTotal} onQuantityChange={setQuantity} onClose={() => setCartOpen(false)} onCheckout={() => { setCartOpen(false); navigate('order'); }} />
+      <CartDrawer open={cartOpen} items={selectedMenus} quantities={quantities} total={orderTotal} onQuantityChange={setQuantity} onClose={() => setCartOpen(false)} onCheckout={() => {
+        setCartOpen(false);
+        navigate('order');
+        window.requestAnimationFrame(() => {
+          const nameField = document.getElementById('f-name');
+          nameField?.scrollIntoView({ block: 'center' });
+          nameField?.focus({ preventScroll: true });
+        });
+      }} />
       <footer className="customer-footer">
         <b>SAMBAL JOELID</b>
         <span>Pedasnya kelewatan. Bikin nagih.</span>
