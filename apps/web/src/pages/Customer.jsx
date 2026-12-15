@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Headphones, MapPin, RefreshCw, Search, ShoppingCart } from 'lucide-react';
+import { Check, Copy, Headphones, MapPin, Package, RefreshCw, Search } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency } from '../utils/format.js';
 import CustomerHeader from '../components/customer/CustomerHeader.jsx';
