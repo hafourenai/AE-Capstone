@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Headphones, MapPin, Minus, Package, Plus, RefreshCw, Search, ShoppingCart } from 'lucide-react';
+import { Check, Copy, Headphones, MapPin, RefreshCw, Search, ShoppingCart } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency } from '../utils/format.js';
+import CustomerHeader from '../components/customer/CustomerHeader.jsx';
+import MenuCard from '../components/customer/MenuCard.jsx';
+import CartDrawer from '../components/customer/CartDrawer.jsx';
 import TrackView from './TrackView.jsx';
 
 export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyncTrack }) {
@@ -19,6 +22,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [copiedReference, setCopiedReference] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
 
   const loadCatalog = useCallback(() => {
     setCatalogLoading(true);
@@ -161,22 +165,12 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
 
   return (
     <div className={`customer-page ${mode === 'order' && orderCount > 0 ? 'has-sticky-cart' : ''}`}>
-      <header className="customer-header">
-        <button className="customer-logo" onClick={() => { setSent(null); navigate('home'); }} aria-label="Ke beranda Sambal Joelid">
-          <span><img src="/logo_main.png" alt="Logo Sambal Joelid" /></span><b>SAMBAL<br />JOELID</b>
-        </button>
-        <span className="customer-header-note">PEDESNYA KELEWATAN, BIKIN NAGIH!</span>
-        <div className="customer-header-actions">
-          <button
-            type="button"
-            className={`customer-header-track ${mode === 'track' ? 'active' : ''}`}
-            onClick={() => { setSent(null); navigate('track'); }}
-          >
-            <Search size={14} /> Lacak Pesanan
-          </button>
-          <span className="customer-header-tag">LAYANAN PELANGGAN</span>
-        </div>
-      </header>
+      <CustomerHeader
+        mode={mode}
+        branches={branches}
+        onHome={() => { setSent(null); navigate('home'); }}
+        onTrack={() => { setSent(null); navigate('track'); }}
+      />
 
       {sent ? (
         <section className={`success customer-success ${mode === 'order' && orderCount > 0 ? 'has-sticky-cart' : ''}`}>
@@ -223,20 +217,21 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           onRouteSync={onSyncTrack}
         />
       ) : mode === 'home' ? (
-        <>
+        <section className="customer-form-page cj-storefront">
           <section className="customer-hero">
             <div className="customer-hero-copy">
               <p className="eyebrow">SELAMAT DATANG DI SAMBAL JOELID</p>
               <h1>Yang pedas,<br /><em>yang berkesan.</em></h1>
               <p>Mau pesan yang bikin nagih, pantau progres pesanan, atau sampaikan keluhan? Kami siap bantu.</p>
               <div className="customer-hero-actions">
-                <button onClick={() => navigate('order')}>Pesan sekarang <span>↗</span></button>
+                <button onClick={() => document.querySelector('.cj-catalog-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Lihat menu <span>↓</span></button>
                 <button onClick={() => navigate('complaint')}>Sampaikan keluhan <span>↗</span></button>
                 <button className="hero-track-btn" onClick={() => navigate('track')}>Lacak status <span>↗</span></button>
               </div>
             </div>
-            <div className="customer-hero-art">
-              <video src="/sambal_joelid_motion.mp4" autoPlay loop muted playsInline aria-label="Logo Sambal Joelid" />
+            <div className="customer-hero-art" aria-label="Sambal Joelid, sambal pedas autentik">
+              <img src="/assets/brand/sambal-joelid-logo.png" alt="" />
+              <span>RACIKAN PEDAS, RASA YANG NGENA.</span>
             </div>
           </section>
           <section className="customer-intro">
@@ -244,12 +239,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
             <h2>Ada yang bisa kami bantu?</h2>
             <p>Pilih kebutuhan Anda, kami urus sisanya.</p>
           </section>
-          <section className="customer-choices three-cols">
-            <button className="customer-choice" onClick={() => navigate('order')}>
-              <span className="customer-choice-icon"><ShoppingCart size={27} /></span>
-              <span><small>BUAT PESANAN</small><b>Pesan makanan</b><span>Pilih menu favorit, atur jumlahnya, dan kirim pesanan.</span></span>
-              <span className="customer-choice-arrow">↗</span>
-            </button>
+          <section className="customer-choices three-cols" aria-label="Layanan pelanggan">
             <button className="customer-choice" onClick={() => navigate('complaint')}>
               <span className="customer-choice-icon"><Headphones size={27} /></span>
               <span><small>KAMI MENDENGAR</small><b>Sampaikan keluhan</b><span>Ceritakan pengalaman Anda agar kami bisa lebih baik.</span></span>
@@ -257,11 +247,20 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
             </button>
             <button className="customer-choice choice-track" onClick={() => navigate('track')}>
               <span className="customer-choice-icon"><Package size={27} /></span>
-              <span><small>PANTAU REAL-TIME</small><b>Lacak status</b><span>Lihat tahapan progres pesanan atau tindak lanjut keluhan Anda.</span></span>
+              <span><small>PANTAU REAL-TIME</small><b>Lacak status</b><span>Lihat progres pesanan atau tindak lanjut keluhan Anda.</span></span>
               <span className="customer-choice-arrow">↗</span>
             </button>
           </section>
-        </>
+          <section className="customer-form-card cj-catalog-card">
+            {catalogError && <p className="error" role="alert">{catalogError} <button type="button" onClick={loadCatalog}>Coba lagi</button></p>}
+            {error && <p className="error" role="alert">{error}</p>}
+            <div className="customer-form-section">
+              <div className="customer-menu-header"><div><p className="eyebrow">DARI DAPUR JOELID</p><h2>Pilih yang bikin nagih</h2><p>Menu favorit siap kamu racik ke keranjang.</p></div><div className="customer-menu-search"><Search size={15} /><input type="text" placeholder="Cari menu favorit..." value={menuQuery} onChange={e => setMenuQuery(e.target.value)} />{menuQuery && <button type="button" onClick={() => setMenuQuery('')} aria-label="Reset pencarian">×</button>}</div></div>
+              {categoryList.length > 1 && <div className="customer-category-pills" role="tablist" aria-label="Filter kategori menu"><button type="button" className={`cat-pill ${activeCategory === '' ? 'active' : ''}`} onClick={() => setActiveCategory('')}>Semua ({menus.length})</button>{orderCount > 0 && <button type="button" className={`cat-pill selected-pill ${activeCategory === '__SELECTED__' ? 'active' : ''}`} onClick={() => setActiveCategory(activeCategory === '__SELECTED__' ? '' : '__SELECTED__')}>Dipilih ({selectedMenus.length})</button>}{categoryList.map(cat => <button key={cat} type="button" className={`cat-pill ${activeCategory === cat ? 'active' : ''}`} onClick={() => setActiveCategory(activeCategory === cat ? '' : cat)}>{cat}</button>)}</div>}
+              <div className="menu-groups">{catalogLoading && !menus.length ? <div className="cj-skeleton" role="status">Menu favorit segera hadir…</div> : Object.entries(groupedMenus).map(([category, items]) => <div key={category} className="menu-group-block"><div className="menu-group-head"><h3 className="menu-group-title">{category}</h3><span className="menu-group-count">{items.length} menu</span></div><div className="menu-list">{items.map(menu => <MenuCard key={menu.id} menu={menu} quantity={quantities[menu.id] || 0} onQuantityChange={setQuantity} />)}</div></div>)}{menus.length > 0 && !Object.keys(groupedMenus).length && <p className="menu-empty-filter">Tidak ada menu yang cocok. <button type="button" className="link-reset-btn" onClick={() => { setMenuQuery(''); setActiveCategory(''); }}>Tampilkan semua menu</button></p>}{!catalogLoading && !catalogError && !menus.length && <p className="menu-empty-filter">Menu belum tersedia. Silakan coba lagi nanti.</p>}</div>
+            </div>
+          </section>
+        </section>
       ) : (
         <section className="customer-form-page">
           <button className="back" onClick={() => navigate('home')}>← Kembali ke beranda</button>
@@ -271,7 +270,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
               <h1>{mode === 'order' ? 'Racik pesanan Anda.' : 'Kami siap mendengar.'}</h1>
               <p>{mode === 'order' ? 'Pilih menu dan cabang, lalu kami siapkan untuk Anda.' : 'Cerita Anda membantu kami memberikan pengalaman yang lebih baik.'}</p>
             </div>
-            <img src="/logo_main.png" alt="Logo Sambal Joelid" />
+            <img src="/assets/brand/sambal-joelid-logo.png" alt="Logo Sambal Joelid" />
           </div>
           <div className="customer-form-card">
             {catalogError && <p className="error" role="alert">{catalogError} <button type="button" onClick={loadCatalog}>Coba lagi</button></p>}
@@ -379,33 +378,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                           <div className="menu-list">
                             {items.map(m => {
                               const qty = quantities[m.id] || 0;
-                              return (
-                                <div className={`menu ${qty > 0 ? 'selected' : ''}`} key={m.id}>
-                                  <div className="menu-info">
-                                    <b>{m.name}</b>
-                                    {m.description && <small className="menu-desc">{m.description}</small>}
-                                    <small className="menu-price">{currency(m.price)}</small>
-                                  </div>
-                                  <div className="menu-action">
-                                    {qty > 0 ? (
-                                      <div className="quantity-stepper" aria-label={`Jumlah ${m.name}`}>
-                                        <button type="button" onClick={() => setQuantity(m.id, qty - 1)} aria-label={`Kurangi ${m.name}`}><Minus size={14} /></button>
-                                        <input name={`qty-${m.id}`} type="number" min="0" max="99" value={qty} onChange={event => setQuantity(m.id, event.target.value)} />
-                                        <button type="button" onClick={() => setQuantity(m.id, qty + 1)} aria-label={`Tambah ${m.name}`}><Plus size={14} /></button>
-                                      </div>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        className="menu-add-btn"
-                                        onClick={() => setQuantity(m.id, 1)}
-                                        aria-label={`Tambah ${m.name}`}
-                                      >
-                                        <Plus size={14} /> Tambah
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                              );
+                              return <MenuCard key={m.id} menu={m} quantity={qty} onQuantityChange={setQuantity} />;
                             })}
                           </div>
                         </div>
@@ -473,12 +446,13 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
         </section>
       )}
 
-      {mode === 'order' && orderCount > 0 && !sent && (
+      {(mode === 'order' || mode === 'home') && orderCount > 0 && !sent && (
         <div className="cart-sticky-bar">
           <span><b>{orderCount}</b> item · {currency(orderTotal)}</span>
-          <button type="button" onClick={() => document.querySelector('.order-summary-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Ke ringkasan ↑</button>
+          <button type="button" onClick={() => setCartOpen(true)}>Lihat keranjang →</button>
         </div>
       )}
+      <CartDrawer open={cartOpen} items={selectedMenus} quantities={quantities} total={orderTotal} onQuantityChange={setQuantity} onClose={() => setCartOpen(false)} onCheckout={() => { setCartOpen(false); navigate('order'); }} />
       <footer className="customer-footer">
         <b>SAMBAL JOELID</b>
         <span>Pedasnya kelewatan. Bikin nagih.</span>

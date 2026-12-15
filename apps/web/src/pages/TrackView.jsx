@@ -187,7 +187,7 @@ export default function TrackView({ initialReference = '', initialToken = '', on
           <h1>Pantau status {data?.type === 'complaint' ? 'keluhan' : 'pesanan'}.</h1>
           <p>Masukkan kode referensi (ORD- atau CMP-) dan 4 digit terakhir nomor WhatsApp untuk melihat progres terbaru.</p>
         </div>
-        <img src="/logo_main.png" alt="Logo Sambal Joelid" />
+        <img src="/assets/brand/sambal-joelid-logo.png" alt="Logo Sambal Joelid" />
       </div>
 
       <div className="customer-form-card track-card">
