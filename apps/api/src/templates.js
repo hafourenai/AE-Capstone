@@ -100,6 +100,7 @@ export const DEFAULT_TEMPLATES = {
   status_pesanan_detail: '📦 *Status Pesanan {referensi}*\n\nStatus saat ini: *{status}*\nCabang: {cabang}\nTotal: {total}{catatan_section}{lacak_section}',
   status_keluhan_detail: '🎧 *Status Keluhan {referensi}*\n\nStatus saat ini: *{status}*{catatan_section}{lacak_section}',
   notif_web_order_baru: '✅ Halo Kak {nama}, pesanan Anda di *Sambal Joelid* sudah kami terima!\n\nNomor Pesanan: *{referensi}*\nCabang: {cabang}\nTotal: *{total}*{lacak_section}\n\nKami akan mengabari jika ada pembaruan status pesanan. Terima kasih! 🌶️',
+  notif_pembayaran_terverifikasi: '✅ Halo Kak {nama}, pembayaran untuk pesanan *{referensi}* sebesar *{total}* telah kami konfirmasi VALID.\n\nPesanan Anda dari *{cabang}* sekarang segera kami proses!{lacak_section}\n\nTerima kasih sudah mempercayai Sambal Joelid! 🌶️',
   notif_order_confirmed: '✅ Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sudah *Dikonfirmasi* oleh tim kami dan segera disiapkan.{catatan_section}{lacak_section}',
   notif_order_processing: '🔥 Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sedang *Diproses / Dimasak* di dapur kami.{catatan_section}{lacak_section}',
   notif_order_completed: '🎉 Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sudah *Selesai* dan siap! Terima kasih sudah memesan di Sambal Joelid.{catatan_section}{lacak_section}',

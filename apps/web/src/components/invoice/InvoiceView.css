@@ -1,0 +1,991 @@
+/**
+ * INVOICE VIEW STYLES - SAMBAL JOELID
+ * 
+ * Desain invoice autentik dengan estetika struk/nota restoran kuliner
+ * Mengikuti brand identity: Hijau tua, Merah cabai, Kuning emas, Cream hangat
+ */
+
+/* ============================================
+   CONTAINER & PAPER FRAME
+   ============================================ */
+.invoice-view {
+  min-height: 100vh;
+  background: linear-gradient(135deg, #f5f1e8 0%, #e8dfc8 100%);
+  padding: 2rem 1rem;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.invoice-paper {
+  max-width: 900px;
+  margin: 0 auto;
+  background: #FDFBF7;
+  box-shadow: 0 8px 32px rgba(22, 66, 39, 0.15);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* Border ganda dengan aksen emas */
+.invoice-frame {
+  padding: 24px;
+  border: 3px solid #164227;
+  margin: 16px;
+  position: relative;
+  background: #FAF6EE;
+}
+
+.invoice-frame::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border: 2px dashed #D4A574;
+  pointer-events: none;
+  border-radius: 2px;
+}
+
+.invoice-frame-inner {
+  position: relative;
+  z-index: 1;
+}
+
+/* Notch effect di footer */
+.invoice-footer::before,
+.invoice-footer::after {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  background: #FAF6EE;
+  border-radius: 50%;
+  top: -12px;
+  border: 3px solid #164227;
+  z-index: 2;
+}
+
+.invoice-footer::before {
+  left: -27px;
+}
+
+.invoice-footer::after {
+  right: -27px;
+}
+
+/* ============================================
+   HEADER - BRAND & STAMP
+   ============================================ */
+.invoice-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 2rem;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.invoice-brand {
+  flex: 1;
+  text-align: center;
+  min-width: 300px;
+}
+
+.invoice-logo {
+  width: 100px;
+  height: 100px;
+  object-fit: contain;
+  margin: 0 auto 0.75rem;
+  display: block;
+  filter: drop-shadow(0 2px 8px rgba(22, 66, 39, 0.2));
+}
+
+.invoice-brand-name {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 2.75rem;
+  font-weight: 900;
+  color: #C8232C;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 0.25rem;
+  text-shadow: 
+    2px 2px 0 #164227,
+    3px 3px 8px rgba(22, 66, 39, 0.3);
+  line-height: 1;
+}
+
+.invoice-tagline {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #164227;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin: 0.5rem 0;
+}
+
+.invoice-branch-info {
+  font-size: 0.9rem;
+  color: #5a5a5a;
+  margin: 0.5rem 0 0;
+}
+
+/* Stempel Miring */
+.invoice-stamp {
+  flex-shrink: 0;
+  padding: 0.75rem 1.5rem;
+  border: 3px solid currentColor;
+  border-radius: 4px;
+  font-weight: 900;
+  font-size: 0.95rem;
+  letter-spacing: 0.05em;
+  text-align: center;
+  transform: rotate(-8deg);
+  position: relative;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.stamp-paid {
+  color: #164227;
+  background: rgba(22, 66, 39, 0.08);
+}
+
+.stamp-waiting {
+  color: #D97706;
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.stamp-cod {
+  color: #C8232C;
+  background: rgba(200, 35, 44, 0.08);
+}
+
+.stamp-success {
+  color: #059669;
+  background: rgba(5, 150, 105, 0.08);
+}
+
+.stamp-cancelled {
+  color: #991B1B;
+  background: rgba(153, 27, 27, 0.08);
+}
+
+/* ============================================
+   RIBBON SECTION
+   ============================================ */
+.invoice-ribbon {
+  background: linear-gradient(135deg, #164227 0%, #1a5a33 100%);
+  color: #F9B916;
+  text-align: center;
+  padding: 0.75rem 1rem;
+  margin: 1.5rem -0.5rem;
+  position: relative;
+  box-shadow: 0 2px 8px rgba(22, 66, 39, 0.3);
+}
+
+.invoice-ribbon::before,
+.invoice-ribbon::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+}
+
+.invoice-ribbon::before {
+  left: -12px;
+  border-width: 0 0 42px 12px;
+  border-color: transparent transparent #0d2515 transparent;
+}
+
+.invoice-ribbon::after {
+  right: -12px;
+  border-width: 42px 12px 0 0;
+  border-color: #0d2515 transparent transparent transparent;
+}
+
+.invoice-ribbon-text {
+  font-weight: 800;
+  font-size: 1rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* ============================================
+   METADATA BOX (2 COLUMNS)
+   ============================================ */
+.invoice-metadata {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  padding: 1.5rem;
+  margin: 1.5rem 0;
+  border: 2px dashed #D4A574;
+  background: #FFFFFF;
+  border-radius: 4px;
+}
+
+.invoice-meta-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.invoice-meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.invoice-meta-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #164227;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.invoice-meta-value {
+  font-size: 0.95rem;
+  color: #2d2d2d;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.invoice-meta-value strong {
+  font-family: 'DM Mono', 'Courier New', monospace;
+  font-weight: 700;
+  color: #164227;
+}
+
+.invoice-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  background: #C8232C;
+  color: white;
+  border: none;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.invoice-copy-btn:hover {
+  background: #a01d26;
+  transform: translateY(-1px);
+}
+
+/* ============================================
+   BANNER HIGHLIGHT
+   ============================================ */
+.invoice-banner {
+  background: linear-gradient(135deg, #F9B916 0%, #f5a800 100%);
+  color: #164227;
+  padding: 1.25rem 1.5rem;
+  margin: 1.5rem 0;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(249, 185, 22, 0.3);
+  text-align: center;
+}
+
+.invoice-banner strong {
+  display: block;
+  font-size: 1.25rem;
+  font-weight: 900;
+  margin-bottom: 0.5rem;
+  font-family: 'Fraunces', Georgia, serif;
+}
+
+.invoice-banner p {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.9;
+  line-height: 1.4;
+}
+
+/* ============================================
+   TABLE RINCIAN PESANAN
+   ============================================ */
+.invoice-table-wrapper {
+  margin: 2rem 0;
+}
+
+.invoice-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  background: white;
+}
+
+.invoice-table thead {
+  background: linear-gradient(135deg, #164227 0%, #1a5a33 100%);
+  color: #F9B916;
+}
+
+.invoice-table th {
+  padding: 0.75rem 0.5rem;
+  text-align: left;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 3px solid #0d2515;
+}
+
+.invoice-table td {
+  padding: 0.875rem 0.5rem;
+  border-bottom: 1px dashed #e0e0e0;
+  font-size: 0.9rem;
+  color: #2d2d2d;
+}
+
+.invoice-table tbody tr:last-child td {
+  border-bottom: 2px solid #164227;
+}
+
+.col-no {
+  width: 50px;
+  text-align: center;
+  font-weight: 700;
+  color: #164227;
+}
+
+.col-item {
+  min-width: 200px;
+}
+
+.col-item strong {
+  color: #164227;
+  font-weight: 700;
+}
+
+.item-note {
+  display: block;
+  margin-top: 0.25rem;
+  color: #666;
+  font-style: italic;
+  font-size: 0.85rem;
+}
+
+.col-qty,
+.col-price,
+.col-total {
+  text-align: right;
+  font-family: 'DM Mono', 'Courier New', monospace;
+}
+
+.col-qty {
+  width: 90px;
+}
+
+.col-price {
+  width: 110px;
+}
+
+.col-total {
+  width: 120px;
+  font-weight: 700;
+  color: #164227;
+}
+
+/* Summary Section */
+.invoice-summary {
+  margin-top: 1rem;
+  padding: 1rem 0.5rem 0;
+  border-top: 2px solid #164227;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.invoice-summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 2rem;
+  min-width: 300px;
+  font-size: 0.95rem;
+  color: #2d2d2d;
+  font-family: 'DM Mono', 'Courier New', monospace;
+}
+
+.invoice-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  min-width: 300px;
+  background: linear-gradient(135deg, #F9B916 0%, #f5a800 100%);
+  color: #164227;
+  padding: 0.875rem 1rem;
+  border-radius: 6px;
+  margin-top: 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 900;
+  font-family: 'Fraunces', Georgia, serif;
+  box-shadow: 0 4px 12px rgba(249, 185, 22, 0.3);
+}
+
+/* ============================================
+   PAYMENT BOX (QRIS / TRANSFER)
+   ============================================ */
+.invoice-payment-box {
+  background: #FFFFFF;
+  border: 3px solid #164227;
+  border-radius: 8px;
+  padding: 1.5rem;
+  margin: 2rem 0;
+  box-shadow: 0 4px 16px rgba(22, 66, 39, 0.2);
+}
+
+.payment-box-title {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: #164227;
+  margin: 0 0 1.25rem;
+  text-align: center;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px dashed #D4A574;
+}
+
+/* QRIS Specific */
+.payment-qris {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.qris-image-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.qris-image {
+  width: 280px;
+  height: 280px;
+  object-fit: contain;
+  border: 3px solid #164227;
+  border-radius: 8px;
+  padding: 1rem;
+  background: white;
+}
+
+.qris-download-btn {
+  padding: 0.5rem 1.25rem;
+  background: #164227;
+  color: white;
+  text-decoration: none;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: all 0.2s;
+}
+
+.qris-download-btn:hover {
+  background: #1a5a33;
+  transform: translateY(-1px);
+}
+
+.qris-warning {
+  background: #FEF3C7;
+  border: 2px solid #F59E0B;
+  border-radius: 6px;
+  padding: 1rem 1.25rem;
+  text-align: center;
+  max-width: 500px;
+}
+
+.qris-warning strong {
+  display: block;
+  color: #D97706;
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.qris-amount {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin: 1rem 0 0.5rem;
+  font-family: 'DM Mono', 'Courier New', monospace;
+}
+
+.qris-amount strong {
+  font-size: 1.5rem;
+  color: #164227;
+}
+
+/* Transfer Bank Specific */
+.payment-transfer {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.bank-account {
+  background: #F3F4F6;
+  border: 2px solid #D1D5DB;
+  border-radius: 6px;
+  padding: 1rem;
+}
+
+.bank-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.bank-info strong {
+  font-size: 1.1rem;
+  color: #164227;
+}
+
+.bank-account-number {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: 'DM Mono', 'Courier New', monospace;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #2d2d2d;
+}
+
+.bank-info small {
+  color: #666;
+  font-size: 0.9rem;
+}
+
+.copy-btn-small {
+  padding: 0.25rem 0.5rem;
+  background: #164227;
+  color: white;
+  border: none;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  transition: all 0.2s;
+}
+
+.copy-btn-small:hover {
+  background: #1a5a33;
+}
+
+.transfer-amount-box {
+  background: #FEF3C7;
+  border: 2px solid #F9B916;
+  border-radius: 6px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.transfer-amount {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-family: 'DM Mono', 'Courier New', monospace;
+}
+
+.transfer-amount strong {
+  font-size: 1.5rem;
+  color: #164227;
+}
+
+.copy-amount-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: #C8232C;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.copy-amount-btn:hover {
+  background: #a01d26;
+  transform: translateY(-1px);
+}
+
+/* WhatsApp Button */
+.wa-proof-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 1rem 1.5rem;
+  background: #25D366;
+  color: white;
+  text-decoration: none;
+  border-radius: 6px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-top: 1.5rem;
+  transition: all 0.2s;
+  box-shadow: 0 4px 12px rgba(37, 211, 102, 0.3);
+}
+
+.wa-proof-btn:hover {
+  background: #1fb855;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(37, 211, 102, 0.4);
+}
+
+/* ============================================
+   WA NOTICE & ACTIONS
+   ============================================ */
+.invoice-wa-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: #EBF5EE;
+  border: 2px solid #B8DFC5;
+  border-radius: 6px;
+  padding: 1rem 1.25rem;
+  margin: 1.5rem 0;
+  color: #164227;
+}
+
+.wa-icon {
+  flex-shrink: 0;
+  color: #25D366;
+}
+
+.invoice-wa-notice p {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.invoice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 2rem 0;
+  justify-content: center;
+}
+
+.invoice-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.875rem 1.5rem;
+  border-radius: 6px;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+  text-decoration: none;
+}
+
+.invoice-btn-primary {
+  background: #C8232C;
+  color: white;
+  box-shadow: 0 4px 12px rgba(200, 35, 44, 0.3);
+}
+
+.invoice-btn-primary:hover {
+  background: #a01d26;
+  transform: translateY(-2px);
+}
+
+.invoice-btn-secondary {
+  background: #164227;
+  color: white;
+}
+
+.invoice-btn-secondary:hover {
+  background: #1a5a33;
+}
+
+.invoice-btn-outline {
+  background: transparent;
+  color: #164227;
+  border: 2px solid #164227;
+}
+
+.invoice-btn-outline:hover {
+  background: #164227;
+  color: white;
+}
+
+/* ============================================
+   FOOTER
+   ============================================ */
+.invoice-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 2rem;
+  margin-top: 3rem;
+  padding-top: 2rem;
+  border-top: 3px dashed #D4A574;
+  position: relative;
+}
+
+.invoice-footer-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.invoice-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.invoice-qr {
+  width: 120px;
+  height: 120px;
+  border: 2px solid #164227;
+  border-radius: 4px;
+  padding: 0.25rem;
+  background: white;
+}
+
+.qr-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #164227;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.invoice-barcode {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.barcode-svg {
+  width: 150px;
+  height: 30px;
+}
+
+.barcode-text {
+  font-family: 'DM Mono', 'Courier New', monospace;
+  font-size: 0.75rem;
+  color: #164227;
+  letter-spacing: 0.05em;
+}
+
+.invoice-footer-right {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  text-align: right;
+}
+
+.footer-thank-you {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1.1rem;
+  font-weight: 900;
+  color: #C8232C;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0;
+}
+
+.footer-tagline {
+  font-weight: 700;
+  color: #164227;
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.footer-validity {
+  font-size: 0.85rem;
+  color: #666;
+  margin: 0.5rem 0;
+  font-style: italic;
+}
+
+.footer-contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: #2d2d2d;
+  margin-top: 0.5rem;
+}
+
+/* ============================================
+   RESPONSIVE MOBILE
+   ============================================ */
+@media (max-width: 768px) {
+  .invoice-view {
+    padding: 1rem 0.5rem;
+  }
+
+  .invoice-frame {
+    padding: 16px;
+    margin: 12px;
+  }
+
+  .invoice-header {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .invoice-brand {
+    min-width: unset;
+  }
+
+  .invoice-brand-name {
+    font-size: 2rem;
+  }
+
+  .invoice-stamp {
+    transform: rotate(-5deg);
+  }
+
+  .invoice-metadata {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  .invoice-table {
+    font-size: 0.85rem;
+  }
+
+  .invoice-table th,
+  .invoice-table td {
+    padding: 0.5rem 0.25rem;
+  }
+
+  .col-no {
+    width: 35px;
+  }
+
+  .col-qty,
+  .col-price {
+    display: none;
+  }
+
+  .col-item {
+    width: 60%;
+  }
+
+  .col-total {
+    width: 40%;
+  }
+
+  .invoice-summary-row,
+  .invoice-total-row {
+    min-width: unset;
+    width: 100%;
+  }
+
+  .qris-image {
+    width: 220px;
+    height: 220px;
+  }
+
+  .invoice-footer {
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .invoice-footer-left,
+  .invoice-footer-right {
+    align-items: center;
+    text-align: center;
+  }
+
+  .footer-contacts {
+    align-items: center;
+  }
+
+  .invoice-actions {
+    flex-direction: column;
+  }
+
+  .invoice-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* ============================================
+   PRINT STYLES
+   ============================================ */
+@media print {
+  .invoice-view {
+    background: white;
+    padding: 0;
+  }
+
+  .invoice-paper {
+    max-width: 100%;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .invoice-frame {
+    page-break-inside: avoid;
+    margin: 0;
+    border-width: 2px;
+  }
+
+  .invoice-actions,
+  .print\\:hidden {
+    display: none !important;
+  }
+
+  .invoice-payment-box {
+    page-break-inside: avoid;
+  }
+
+  .invoice-table {
+    page-break-inside: auto;
+  }
+
+  .invoice-table tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  .invoice-footer {
+    page-break-inside: avoid;
+  }
+
+  /* Ensure colors print */
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+.invoice-error {
+  padding: 2rem;
+  text-align: center;
+  color: #991B1B;
+  font-weight: 600;
+}

@@ -10,6 +10,7 @@ import SourceBadge from '../components/SourceBadge.jsx';
 import CorbelDashboard from '../components/ui/corbel-sales-dashboard';
 import CatalogSettings from './CatalogSettings.jsx';
 import BotEvaluation from './BotEvaluation.jsx';
+import PaymentVerificationPanel from '../components/admin/PaymentVerificationPanel.jsx';
 
 export default function AdminSession({ token, onLogout }) {
   const [kind, setKind] = useState('dashboard');
@@ -200,6 +201,50 @@ export default function AdminSession({ token, onLogout }) {
     } catch (changeError) {
       setDetail(previous);
       setError(changeError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmPayment = async () => {
+    if (!detail || kind !== 'orders') return;
+    const previous = detail;
+    try {
+      setError('');
+      setStatusNotice(null);
+      setSaving(true);
+      await request(`/admin/orders/${detail.id}/confirm-payment`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setStatusNotice({ type: 'success', text: 'Pembayaran berhasil dikonfirmasi! Notifikasi telah dikirim ke pelanggan.' });
+      await loadDetail(detail.id);
+      load();
+    } catch (err) {
+      setDetail(previous);
+      setError(err.message || 'Gagal mengkonfirmasi pembayaran');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const rejectPayment = async () => {
+    if (!detail || kind !== 'orders') return;
+    const previous = detail;
+    try {
+      setError('');
+      setStatusNotice(null);
+      setSaving(true);
+      await request(`/admin/orders/${detail.id}/reject-payment`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setStatusNotice({ type: 'warn', text: 'Pembayaran ditolak dan pesanan dibatalkan.' });
+      await loadDetail(detail.id);
+      load();
+    } catch (err) {
+      setDetail(previous);
+      setError(err.message || 'Gagal menolak pembayaran');
     } finally {
       setSaving(false);
     }
@@ -496,6 +541,15 @@ export default function AdminSession({ token, onLogout }) {
                         </div>
                       )}
                     </div>
+                  )}
+
+                  {kind === 'orders' && detail.payment_method && detail.payment_status === 'WAITING_PAYMENT' && (
+                    <PaymentVerificationPanel
+                      order={detail}
+                      onConfirm={confirmPayment}
+                      onReject={rejectPayment}
+                      isProcessing={saving}
+                    />
                   )}
 
                   {kind === 'whatsapp' ? (

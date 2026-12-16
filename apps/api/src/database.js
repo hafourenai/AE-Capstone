@@ -37,6 +37,7 @@ export function openDatabase(filename) {
     CREATE INDEX IF NOT EXISTS idx_orders_status_created ON customer_orders(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_orders_branch ON customer_orders(branch_id);
     CREATE INDEX IF NOT EXISTS idx_orders_phone ON customer_orders(customer_phone);
+    CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON customer_orders(payment_status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_order_items_order ON customer_order_items(order_id);
     CREATE INDEX IF NOT EXISTS idx_complaints_status_created ON customer_complaints(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_complaints_branch ON customer_complaints(branch_id);
@@ -62,6 +63,17 @@ export function openDatabase(filename) {
   }
   if (!orderColumns.some(col => col.name === 'status_note')) {
     db.exec('ALTER TABLE customer_orders ADD COLUMN status_note TEXT');
+  }
+  
+  // Migrasi payment fields untuk checkout e-commerce
+  if (!orderColumns.some(col => col.name === 'payment_method')) {
+    db.exec("ALTER TABLE customer_orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'COD' CHECK(payment_method IN ('COD','QRIS','TRANSFER'))");
+  }
+  if (!orderColumns.some(col => col.name === 'payment_status')) {
+    db.exec("ALTER TABLE customer_orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'COD_UNPAID' CHECK(payment_status IN ('WAITING_PAYMENT','PAID','COD_UNPAID','REJECTED'))");
+  }
+  if (!orderColumns.some(col => col.name === 'paid_at')) {
+    db.exec('ALTER TABLE customer_orders ADD COLUMN paid_at TEXT');
   }
   if (!complaintColumns.some(col => col.name === 'whatsapp_conversation_id')) {
     db.exec('ALTER TABLE customer_complaints ADD COLUMN whatsapp_conversation_id INTEGER REFERENCES whatsapp_conversations(id)');

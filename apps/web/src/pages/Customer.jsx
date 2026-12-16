@@ -8,6 +8,9 @@ import MenuCard from '../components/customer/MenuCard.jsx';
 import CartDrawer from '../components/customer/CartDrawer.jsx';
 import DeliveryFields from '../components/customer/DeliveryFields.jsx';
 import BranchPicker from '../components/customer/BranchPicker.jsx';
+import PaymentMethodPicker from '../components/customer/PaymentMethodPicker.jsx';
+import ConfirmationModal from '../components/customer/ConfirmationModal.jsx';
+import InvoiceView from '../components/invoice/InvoiceView.jsx';
 import TrackView from './TrackView.jsx';
 
 export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyncTrack }) {
@@ -33,6 +36,9 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [branchError, setBranchError] = useState('');
   const [branchLoading, setBranchLoading] = useState(true);
   const [recipient, setRecipient] = useState({ name: '', phone: '', confirmed: false });
+  const [paymentMethod, setPaymentMethod] = useState('COD');
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [pendingOrderData, setPendingOrderData] = useState(null);
 
   const refreshBranches = useCallback(async () => {
     try {
@@ -83,15 +89,19 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
     if (submitting) return;
     setSubmitAttempted(true);
     if (!e.currentTarget.reportValidity()) return;
+    
     const fd = new FormData(e.currentTarget);
     const items = menus
       .map(m => ({ menuId: m.id, quantity: Number(quantities[m.id] || 0) }))
       .filter(i => i.quantity > 0);
-    if (!items.length) { setError('Pilih minimal satu menu sebelum mengirim pesanan.'); return; }
+    
+    if (!items.length) { 
+      setError('Pilih minimal satu menu sebelum mengirim pesanan.'); 
+      return; 
+    }
+    
     try {
-      const notes = buildOrderNotes({ address, locationUrl: location?.url, menus, quantities, itemNotes, orderNote });
       setError('');
-      setSubmitting(true);
       const latestBranches = await refreshBranches();
       const branch = latestBranches.find(item => item.id === selectedBranchId);
       if (!branch?.is_open) {
@@ -99,26 +109,82 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
         document.getElementById('cj-branches')?.focus();
         return;
       }
-      const created = await request('/public/orders', {
-        method: 'POST',
-        body: JSON.stringify({
-          customerName: fd.get('name'),
-          customerPhone: fd.get('phone'),
-          branchId: selectedBranchId,
-          notes,
-          items,
-        }),
+      
+      const notes = buildOrderNotes({ address, locationUrl: location?.url, menus, quantities, itemNotes, orderNote });
+      
+      // Simpan data pesanan dan buka modal konfirmasi
+      const itemsWithDetails = items.map(item => {
+        const menu = menus.find(m => m.id === item.menuId);
+        return {
+          menuId: item.menuId,
+          name: menu?.name || 'Unknown',
+          price: menu?.price || 0,
+          quantity: item.quantity,
+        };
       });
-      setSent({ ...created, kind: 'order', branchName: branch.name });
-      setQuantities({});
-      setItemNotes({});
-      setOrderNote('');
-      window.scrollTo({ top: 0 });
+      
+      setPendingOrderData({
+        customerName: fd.get('name'),
+        customerPhone: fd.get('phone'),
+        branchId: selectedBranchId,
+        branchName: branch.name,
+        notes,
+        items: itemsWithDetails,
+        totalAmount: itemsWithDetails.reduce((sum, item) => sum + (item.price * item.quantity), 0),
+        paymentMethod,
+      });
+      
+      setShowConfirmModal(true);
     } catch (e) {
       setError(e.message);
       if (e.code === 'BRANCH_CLOSED' || e.code === 'BRANCH_NOT_FOUND') refreshBranches().catch(() => {});
     }
-    finally { setSubmitting(false); }
+  };
+
+  const confirmOrder = async () => {
+    if (!pendingOrderData) return;
+    
+    try {
+      setError('');
+      setSubmitting(true);
+      
+      const created = await request('/public/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerName: pendingOrderData.customerName,
+          customerPhone: pendingOrderData.customerPhone,
+          branchId: pendingOrderData.branchId,
+          notes: pendingOrderData.notes,
+          items: pendingOrderData.items.map(item => ({
+            menuId: item.menuId,
+            quantity: item.quantity,
+          })),
+          paymentMethod: pendingOrderData.paymentMethod,
+        }),
+      });
+      
+      setShowConfirmModal(false);
+      setSent({ 
+        ...created, 
+        kind: 'order', 
+        branchName: pendingOrderData.branchName,
+        customerName: pendingOrderData.customerName,
+        customerPhone: pendingOrderData.customerPhone,
+        createdAt: new Date().toISOString(),
+      });
+      setQuantities({});
+      setItemNotes({});
+      setOrderNote('');
+      setPaymentMethod('COD');
+      setPendingOrderData(null);
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      setError(e.message);
+      setShowConfirmModal(false);
+      if (e.code === 'BRANCH_CLOSED' || e.code === 'BRANCH_NOT_FOUND') refreshBranches().catch(() => {});
+    } finally { 
+      setSubmitting(false); 
+    }
   };
 
   const sendComplaint = async (e) => {
@@ -230,43 +296,51 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       />
 
       {sent ? (
-        <section className={`success customer-success ${mode === 'order' && orderCount > 0 ? 'has-sticky-cart' : ''}`}>
-          <p className="eyebrow">BERHASIL DICATAT</p>
-          <h2>Terima kasih! {sent.kind === 'complaint' ? 'Keluhan' : 'Pesanan'} Anda sudah kami terima.</h2>
-          <p>Simpan nomor referensi ini untuk memudahkan pengecekan:</p>
-          <div className="success-ref-copy">
-            <strong>{sent.referenceNumber}</strong>
-            <button type="button" onClick={copySuccessReference} aria-label="Salin nomor referensi">
-              {copiedReference ? <><Check size={14} /> Tersalin</> : <><Copy size={14} /> Salin</>}
-            </button>
-          </div>
-          {sent.totalAmount && <p>Total: {currency(sent.totalAmount)}</p>}
-          {sent.branchName && <p>Disiapkan oleh <b>{sent.branchName}</b></p>}
-          {sent.kind === 'order' && (
-            <p className="success-wa-hint">Tautan pelacakan real-time juga dikirim ke nomor WhatsApp Anda.</p>
-          )}
-          <div className="customer-success-actions">
-            <button
-              type="button"
-              className="success-track-btn"
-              onClick={() => {
-                const refCode = sent.referenceNumber;
-                const tkn = sent.trackingToken || '';
-                setSent(null);
-                onOpenTrack(refCode, tkn);
-              }}
-            >
-              Pantau Status Sekarang →
-            </button>
-            <button
-              type="button"
-              className="success-home-btn"
-              onClick={() => { setSent(null); navigate('home'); }}
-            >
-              Kembali ke awal
-            </button>
-          </div>
-        </section>
+        sent.kind === 'order' ? (
+          <InvoiceView 
+            order={sent}
+            onNavigateToTracking={() => {
+              const refCode = sent.referenceNumber;
+              const tkn = sent.trackingToken || '';
+              setSent(null);
+              onOpenTrack(refCode, tkn);
+            }}
+            onNavigateHome={() => { setSent(null); navigate('home'); }}
+          />
+        ) : (
+          <section className={`success customer-success ${mode === 'order' && orderCount > 0 ? 'has-sticky-cart' : ''}`}>
+            <p className="eyebrow">BERHASIL DICATAT</p>
+            <h2>Terima kasih! Keluhan Anda sudah kami terima.</h2>
+            <p>Simpan nomor referensi ini untuk memudahkan pengecekan:</p>
+            <div className="success-ref-copy">
+              <strong>{sent.referenceNumber}</strong>
+              <button type="button" onClick={copySuccessReference} aria-label="Salin nomor referensi">
+                {copiedReference ? <><Check size={14} /> Tersalin</> : <><Copy size={14} /> Salin</>}
+              </button>
+            </div>
+            <div className="customer-success-actions">
+              <button
+                type="button"
+                className="success-track-btn"
+                onClick={() => {
+                  const refCode = sent.referenceNumber;
+                  const tkn = sent.trackingToken || '';
+                  setSent(null);
+                  onOpenTrack(refCode, tkn);
+                }}
+              >
+                Pantau Status Sekarang →
+              </button>
+              <button
+                type="button"
+                className="success-home-btn"
+                onClick={() => { setSent(null); navigate('home'); }}
+              >
+                Kembali ke awal
+              </button>
+            </div>
+          </section>
+        )
       ) : mode === 'track' ? (
         <TrackView
           initialReference={trackRoute.reference}
@@ -459,6 +533,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                 {mode === 'order' && <>
                   <label className="cj-phone-confirm"><input type="checkbox" name="phoneConfirmed" required checked={recipient.confirmed} onChange={e => setRecipient({ ...recipient, confirmed: e.target.checked })} /><span>Saya memastikan nomor WhatsApp di atas benar, milik saya, aktif, dan dapat dihubungi.</span></label>
                   <DeliveryFields address={address} onAddressChange={setAddress} location={location} onLocationChange={setLocation} />
+                  <PaymentMethodPicker value={paymentMethod} onChange={setPaymentMethod} />
                 </>}
               </section>
               {mode === 'order' && (
@@ -509,6 +584,15 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           nameField?.focus({ preventScroll: true });
         });
       }} />
+      
+      <ConfirmationModal
+        isOpen={showConfirmModal}
+        onClose={() => setShowConfirmModal(false)}
+        onConfirm={confirmOrder}
+        orderData={pendingOrderData || {}}
+        isSubmitting={submitting}
+      />
+      
       <footer className="customer-footer">
         <b>SAMBAL JOELID</b>
         <span>Pedasnya kelewatan. Bikin nagih.</span>
