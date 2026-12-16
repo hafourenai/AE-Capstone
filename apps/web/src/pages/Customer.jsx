@@ -152,11 +152,6 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       setMode(next);
     }
   };
-  const chooseBranch = () => {
-    setSent(null);
-    navigate(mode === 'complaint' ? 'complaint' : 'order');
-    window.requestAnimationFrame(() => document.getElementById('cj-branches')?.focus());
-  };
   const setQuantity = (menuId, value) => setQuantities(current => ({ ...current, [menuId]: Math.max(0, Math.min(99, Number(value) || 0)) }));
   const orderCount = Object.values(quantities).reduce((sum, qty) => sum + qty, 0);
   const orderTotal = menus.reduce((sum, menu) => sum + menu.price * (quantities[menu.id] || 0), 0);
@@ -230,8 +225,6 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
     <div className={`customer-page ${(mode === 'order' || mode === 'home') && orderCount > 0 && !sent ? 'has-sticky-cart' : ''}`}>
       <CustomerHeader
         mode={mode}
-        selectedBranch={selectedBranch}
-        onChooseBranch={chooseBranch}
         onHome={() => { setSent(null); navigate('home'); }}
         onTrack={() => { setSent(null); navigate('track'); }}
       />

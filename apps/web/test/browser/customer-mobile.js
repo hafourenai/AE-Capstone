@@ -34,10 +34,10 @@ async page => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Pesan sekarang' }).click();
   await page.getByRole('button', { name: /Cabang Utara Buka/ }).waitFor();
-  assert(await page.locator('.customer-header-tag').innerText() === 'Pilih cabang ⌄', 'Header must not pick a branch automatically');
+  assert(await page.locator('.customer-header-tag').count() === 0, 'Branch selection belongs in the order form, not the header');
   assert(await page.getByRole('button', { name: /Cabang Tutup Tutup sementara/ }).isDisabled(), 'Closed branch must be disabled');
   await page.getByRole('button', { name: /Cabang Utara Buka/ }).click();
-  assert((await page.locator('.customer-header-tag').innerText()).includes('Cabang Utara'), 'Header must follow branch selection');
+  assert(await page.getByRole('button', { name: /Cabang Utara Buka/ }).getAttribute('aria-pressed') === 'true', 'Order form must retain branch selection');
   await page.getByRole('button', { name: 'Tambah Paket Ayam Bakar Sambal Joelid Spesial Keluarga', exact: true }).click();
   for (const width of [320, 360, 390, 430, 768, 1280]) {
     await page.setViewportSize({ width, height: 844 });
