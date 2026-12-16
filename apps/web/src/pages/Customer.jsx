@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Headphones, MapPin, Package, RefreshCw, Search, ShoppingCart } from 'lucide-react';
+import { Check, Copy, Headphones, Package, RefreshCw, Search, ShoppingCart } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency } from '../utils/format.js';
 import { buildOrderNotes, ORDER_NOTES_LIMIT } from '../utils/customerOrderNotes.js';
@@ -7,6 +7,7 @@ import CustomerHeader from '../components/customer/CustomerHeader.jsx';
 import MenuCard from '../components/customer/MenuCard.jsx';
 import CartDrawer from '../components/customer/CartDrawer.jsx';
 import DeliveryFields from '../components/customer/DeliveryFields.jsx';
+import BranchPicker from '../components/customer/BranchPicker.jsx';
 import TrackView from './TrackView.jsx';
 
 export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyncTrack }) {
@@ -29,17 +30,44 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [location, setLocation] = useState(null);
   const [itemNotes, setItemNotes] = useState({});
   const [orderNote, setOrderNote] = useState('');
+  const [branchError, setBranchError] = useState('');
+  const [branchLoading, setBranchLoading] = useState(true);
+  const [recipient, setRecipient] = useState({ name: '', phone: '', confirmed: false });
+
+  const refreshBranches = useCallback(async () => {
+    try {
+      const next = await request('/public/branches');
+      setBranches(next);
+      setBranchError('');
+      return next;
+    } catch (error) {
+      setBranchError('Status cabang belum dapat diperbarui. Silakan coba lagi.');
+      throw error;
+    } finally { setBranchLoading(false); }
+  }, []);
 
   const loadCatalog = useCallback(() => {
     setCatalogLoading(true);
     setCatalogError('');
-    Promise.all([request('/public/menu'), request('/public/branches')])
-      .then(([m, b]) => { setMenus(m); setBranches(b); })
+    request('/public/menu')
+      .then(setMenus)
       .catch(() => setCatalogError('Menu belum dapat dimuat. Silakan coba lagi.'))
       .finally(() => setCatalogLoading(false));
   }, []);
 
   useEffect(() => { loadCatalog(); }, [loadCatalog]);
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState !== 'hidden') refreshBranches().catch(() => {}); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const interval = window.setInterval(refresh, 30000);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(interval);
+    };
+  }, [refreshBranches]);
 
   const copySuccessReference = async () => {
     if (!sent?.referenceNumber) return;
@@ -52,6 +80,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
 
   const sendOrder = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitAttempted(true);
     if (!e.currentTarget.reportValidity()) return;
     const fd = new FormData(e.currentTarget);
@@ -63,18 +92,32 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       const notes = buildOrderNotes({ address, locationUrl: location?.url, menus, quantities, itemNotes, orderNote });
       setError('');
       setSubmitting(true);
+      const latestBranches = await refreshBranches();
+      const branch = latestBranches.find(item => item.id === selectedBranchId);
+      if (!branch?.is_open) {
+        setError('Cabang belum dipilih atau sudah tidak menerima pesanan. Pilih cabang yang buka; isi pesanan Anda tetap tersimpan.');
+        document.getElementById('cj-branches')?.focus();
+        return;
+      }
       const created = await request('/public/orders', {
         method: 'POST',
         body: JSON.stringify({
           customerName: fd.get('name'),
           customerPhone: fd.get('phone'),
-          branchId: fd.get('branch'),
+          branchId: selectedBranchId,
           notes,
           items,
         }),
       });
-      setSent({ ...created, kind: 'order' });
-    } catch (e) { setError(e.message); }
+      setSent({ ...created, kind: 'order', branchName: branch.name });
+      setQuantities({});
+      setItemNotes({});
+      setOrderNote('');
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      setError(e.message);
+      if (e.code === 'BRANCH_CLOSED' || e.code === 'BRANCH_NOT_FOUND') refreshBranches().catch(() => {});
+    }
     finally { setSubmitting(false); }
   };
 
@@ -91,7 +134,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
         body: JSON.stringify({
           customerName: fd.get('name'),
           customerPhone: fd.get('phone'),
-          branchId: fd.get('branch') || undefined,
+          branchId: selectedBranchId || undefined,
           category: fd.get('category') || undefined,
           description: fd.get('description'),
         }),
@@ -109,13 +152,18 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       setMode(next);
     }
   };
+  const chooseBranch = () => {
+    setSent(null);
+    navigate(mode === 'complaint' ? 'complaint' : 'order');
+    window.requestAnimationFrame(() => document.getElementById('cj-branches')?.focus());
+  };
   const setQuantity = (menuId, value) => setQuantities(current => ({ ...current, [menuId]: Math.max(0, Math.min(99, Number(value) || 0)) }));
   const orderCount = Object.values(quantities).reduce((sum, qty) => sum + qty, 0);
   const orderTotal = menus.reduce((sum, menu) => sum + menu.price * (quantities[menu.id] || 0), 0);
   const selectedMenus = useMemo(() => menus.filter(m => (quantities[m.id] || 0) > 0), [menus, quantities]);
   const selectedBranch = useMemo(() => branches.find(b => b.id === selectedBranchId), [branches, selectedBranchId]);
   const fieldError = (name) => {
-    const field = document.getElementById(name);
+    const field = typeof document === 'undefined' ? null : document.getElementById(name);
     if (!field || field.validity.valid || !(submitAttempted || touched[name])) return '';
     if (field.validity.valueMissing) return 'Bagian ini wajib diisi.';
     if (field.validity.patternMismatch) return 'Masukkan nomor WhatsApp yang valid, contoh 081234567890.';
@@ -179,10 +227,11 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   }, [menus, menuQuery, activeCategory, quantities, categoryList]);
 
   return (
-    <div className={`customer-page ${mode === 'order' && orderCount > 0 ? 'has-sticky-cart' : ''}`}>
+    <div className={`customer-page ${(mode === 'order' || mode === 'home') && orderCount > 0 && !sent ? 'has-sticky-cart' : ''}`}>
       <CustomerHeader
         mode={mode}
-        branches={branches}
+        selectedBranch={selectedBranch}
+        onChooseBranch={chooseBranch}
         onHome={() => { setSent(null); navigate('home'); }}
         onTrack={() => { setSent(null); navigate('track'); }}
       />
@@ -199,6 +248,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
             </button>
           </div>
           {sent.totalAmount && <p>Total: {currency(sent.totalAmount)}</p>}
+          {sent.branchName && <p>Disiapkan oleh <b>{sent.branchName}</b></p>}
           {sent.kind === 'order' && (
             <p className="success-wa-hint">Tautan pelacakan real-time juga dikirim ke nomor WhatsApp Anda.</p>
           )}
@@ -279,60 +329,15 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
             <div>
               <p className="eyebrow">{mode === 'order' ? 'PESANAN BARU' : 'SUARA PELANGGAN'}</p>
               <h1>{mode === 'order' ? 'Racik pesanan Anda.' : 'Kami siap mendengar.'}</h1>
-              <p>{mode === 'order' ? 'Pilih menu dan cabang, lalu kami siapkan untuk Anda.' : 'Cerita Anda membantu kami memberikan pengalaman yang lebih baik.'}</p>
+              <p>{mode === 'order' ? 'Pilih cabang, temukan menu favorit, lalu lengkapi detail pesanan.' : 'Cerita Anda membantu kami memberikan pengalaman yang lebih baik.'}</p>
             </div>
             <img src="/assets/brand/sambal-joelid-logo.png" alt="Logo Sambal Joelid" />
           </div>
           <div className="customer-form-card">
             {catalogError && <p className="error" role="alert">{catalogError} <button type="button" onClick={loadCatalog}>Coba lagi</button></p>}
-            {error && <p className="error" role="alert">{error}</p>}
             <form onSubmit={mode === 'order' ? sendOrder : sendComplaint} onInvalid={() => setSubmitAttempted(true)}>
-              <div className="customer-form-row">
-                <div className="form-field">
-                  <label htmlFor="f-name">Nama Anda</label>
-                  <input id="f-name" name="name" required minLength="2" maxLength="100" autoComplete="name" placeholder="Contoh: Budi" aria-invalid={Boolean(fieldError('f-name'))} onBlur={() => markTouched('f-name')} />
-                  {fieldError('f-name') && <small className="field-error" role="alert">{fieldError('f-name')}</small>}
-                </div>
-                <div className="form-field">
-                  <label htmlFor="f-phone">Nomor WhatsApp</label>
-                  <input id="f-phone" name="phone" type="tel" autoComplete="tel" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" aria-describedby="cj-phone-help" aria-invalid={Boolean(fieldError('f-phone'))} onBlur={() => markTouched('f-phone')} />
-                  <small className="input-help" id="cj-phone-help">Wajib gunakan nomor WhatsApp asli milik Anda yang aktif dan dapat dihubungi. Jangan gunakan nomor palsu / nomor contoh. Konfirmasi dan tautan pelacakan dikirim ke nomor ini.</small>
-                  {fieldError('f-phone') && <small className="field-error" role="alert">{fieldError('f-phone')}</small>}
-                </div>
-              </div>
-
-              {mode === 'order' && <>
-                <label className="cj-phone-confirm"><input type="checkbox" name="phoneConfirmed" required />
-                  <span>Saya memastikan nomor WhatsApp di atas benar, milik saya, aktif, dan dapat dihubungi.</span>
-                </label>
-                <DeliveryFields address={address} onAddressChange={setAddress} location={location} onLocationChange={setLocation} />
-              </>}
-
-              <div className="form-field">
-                <label htmlFor="f-branch">Cabang</label>
-                <select
-                  id="f-branch"
-                  name="branch"
-                  required={mode === 'order'}
-                  aria-invalid={Boolean(fieldError('f-branch'))}
-                  onBlur={() => markTouched('f-branch')}
-                  value={selectedBranchId}
-                  onChange={e => setSelectedBranchId(e.target.value)}
-                >
-                  <option value="">Pilih cabang</option>
-                  {branches.map(b => (
-                    <option key={b.id} value={b.id} disabled={b.is_open === 0}>
-                      {b.name}{b.address ? ` — ${b.address}` : ''}{b.is_open === 0 ? ' (Tutup)' : ''}
-                    </option>
-                  ))}
-                </select>
-                {fieldError('f-branch') && <small className="field-error" role="alert">{fieldError('f-branch')}</small>}
-                {selectedBranch?.address && (
-                  <small className="input-help branch-address-hint">
-                    <MapPin size={12} /> Alamat cabang: {selectedBranch.address}
-                  </small>
-                )}
-              </div>
+              <BranchPicker branches={branches} value={selectedBranchId} onChange={id => { setSelectedBranchId(id); setError(''); }} loading={branchLoading} error={branchError} onRetry={() => refreshBranches().catch(() => {})} forComplaint={mode === 'complaint'} />
+              {mode === 'order' && selectedBranchId && !branchLoading && !branchError && !selectedBranch?.is_open && <p className="error" role="alert">Cabang pilihan Anda sudah tidak menerima pesanan. Pilih cabang lain yang buka. Keranjang dan detail penerima tetap tersimpan.</p>}
 
               {mode === 'order' ? (
                 <>
@@ -346,6 +351,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                         <Search size={14} />
                         <input
                           type="text"
+                          aria-label="Cari menu favorit"
                           placeholder="Cari menu favorit..."
                           value={menuQuery}
                           onChange={e => setMenuQuery(e.target.value)}
@@ -357,10 +363,11 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                     </div>
 
                     {categoryList.length > 1 && (
-                      <div className="customer-category-pills" role="tablist" aria-label="Filter kategori menu">
+                      <div className="customer-category-pills" role="group" aria-label="Filter kategori menu">
                         <button
                           type="button"
                           className={`cat-pill ${activeCategory === '' ? 'active' : ''}`}
+                          aria-pressed={activeCategory === ''}
                           onClick={() => setActiveCategory('')}
                         >
                           Semua ({menus.length})
@@ -369,6 +376,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                           <button
                             type="button"
                             className={`cat-pill selected-pill ${activeCategory === '__SELECTED__' ? 'active' : ''}`}
+                            aria-pressed={activeCategory === '__SELECTED__'}
                             onClick={() => setActiveCategory(activeCategory === '__SELECTED__' ? '' : '__SELECTED__')}
                           >
                             Dipilih ({selectedMenus.length})
@@ -379,6 +387,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                             key={cat}
                             type="button"
                             className={`cat-pill ${activeCategory === cat ? 'active' : ''}`}
+                            aria-pressed={activeCategory === cat}
                             onClick={() => setActiveCategory(activeCategory === cat ? '' : cat)}
                           >
                             {cat}
@@ -439,6 +448,26 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                 </>
               )}
 
+              <section className="cj-checkout" id="cj-checkout" aria-labelledby="cj-checkout-title">
+                <div className="cj-section-heading"><h2 id="cj-checkout-title">{mode === 'order' ? 'Detail penerima' : 'Identitas Anda'}</h2></div>
+                <div className="customer-form-row">
+                  <div className="form-field">
+                    <label htmlFor="f-name">Nama Anda</label>
+                    <input id="f-name" name="name" required minLength="2" maxLength="100" autoComplete="name" placeholder="Contoh: Budi" value={recipient.name} onChange={e => setRecipient({ ...recipient, name: e.target.value })} aria-invalid={Boolean(fieldError('f-name'))} onBlur={() => markTouched('f-name')} />
+                    {fieldError('f-name') && <small className="field-error" role="alert">{fieldError('f-name')}</small>}
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="f-phone">Nomor WhatsApp</label>
+                    <input id="f-phone" name="phone" type="tel" autoComplete="tel" required placeholder="Contoh: 081234567890" inputMode="tel" pattern="(\+?62|0)[0-9]{8,13}" value={recipient.phone} onChange={e => setRecipient({ ...recipient, phone: e.target.value })} aria-describedby="cj-phone-help" aria-invalid={Boolean(fieldError('f-phone'))} onBlur={() => markTouched('f-phone')} />
+                    <small className="input-help" id="cj-phone-help">Gunakan nomor WhatsApp asli yang aktif. Konfirmasi dan tautan pelacakan dikirim ke nomor ini.</small>
+                    {fieldError('f-phone') && <small className="field-error" role="alert">{fieldError('f-phone')}</small>}
+                  </div>
+                </div>
+                {mode === 'order' && <>
+                  <label className="cj-phone-confirm"><input type="checkbox" name="phoneConfirmed" required checked={recipient.confirmed} onChange={e => setRecipient({ ...recipient, confirmed: e.target.checked })} /><span>Saya memastikan nomor WhatsApp di atas benar, milik saya, aktif, dan dapat dihubungi.</span></label>
+                  <DeliveryFields address={address} onAddressChange={setAddress} location={location} onLocationChange={setLocation} />
+                </>}
+              </section>
               {mode === 'order' && (
                 <div className="order-summary-box">
                   {selectedMenus.length > 0 && (
@@ -456,11 +485,14 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                     <span><b>{orderCount}</b> item dipilih</span>
                     <strong>{currency(orderTotal)}</strong>
                   </div>
+                  <p className="cj-checkout-branch">Cabang: <b>{selectedBranch?.name || 'Belum dipilih'}</b> <button type="button" onClick={() => document.getElementById('cj-branches')?.focus()}>Ganti</button></p>
                   <small className="input-help">Alamat / lokasi dan catatan dikirim bersama pesanan. Batas gabungan {ORDER_NOTES_LIMIT} karakter{notesPreview.text ? ` · ${notesPreview.text.length} terpakai` : ''}.</small>
                   {notesPreview.error && (address.trim() || location || submitAttempted) && <p className="field-error" role="alert">{notesPreview.error}</p>}
                 </div>
               )}
-              <button className="customer-submit" type="submit" disabled={submitting}>
+              {error && <p className="error" role="alert">{error}</p>}
+              {mode === 'order' && (!selectedBranch?.is_open || branchError) && <p className="input-help">{branchError ? 'Perbarui status cabang sebelum mengirim pesanan.' : 'Pilih cabang yang buka untuk mengirim pesanan.'} <button className="link-reset-btn" type="button" onClick={() => document.getElementById('cj-branches')?.focus()}>Lihat cabang</button></p>}
+              <button className="customer-submit" type="submit" disabled={submitting || (mode === 'order' && (!orderCount || !selectedBranch?.is_open || Boolean(branchError) || catalogLoading || Boolean(catalogError)))}>
                 {submitting && <RefreshCw size={16} className="btn-spinner" aria-hidden="true" />}
                 {submitting ? 'Mengirim...' : mode === 'order' ? 'Kirim pesanan' : 'Kirim keluhan'} <span>→</span>
               </button>

@@ -59,7 +59,7 @@ function App() {
   }, []);
 
   return (
-    <main className={adminPage ? 'admin-main' : ''}>
+    <main className={adminPage ? 'admin-main' : 'customer-main'}>
       {adminPage ? (
         <Admin />
       ) : (
