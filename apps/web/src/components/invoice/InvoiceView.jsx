@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Copy, Check, Package, QrCode, Building2, AlertTriangle, AtSign, Phone, Mail, Flame } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Copy, Check, CheckCircle2, Package, QrCode, Building2, AlertTriangle, AtSign, Phone, Mail, Flame } from 'lucide-react';
 import { paymentConfig, resolvePaymentConfig, generatePaymentProofWhatsAppLink, formatCopyableAmount } from '../../config/paymentConfig.js';
 import { currency } from '../../utils/format.js';
 import './InvoiceView.css';
@@ -16,9 +16,10 @@ import './InvoiceView.css';
  * - Footer dengan QR code tracking
  * - Responsif mobile & print-ready
  */
-export default function InvoiceView({ order, onNavigateToTracking, onNavigateHome, paymentSettings = resolvePaymentConfig(null) }) {
+export default function InvoiceView({ order, onNavigateToTracking, onNavigateHome, paymentSettings = resolvePaymentConfig(null), autoPrint = false }) {
   const settings = resolvePaymentConfig(paymentSettings);
   const [copiedField, setCopiedField] = useState('');
+  const [qrReady, setQrReady] = useState(false);
 
   const copyToClipboard = async (text, field) => {
     try {
@@ -43,6 +44,8 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
     paymentMethod = 'COD',
     paymentStatus = 'COD_UNPAID',
     status,
+    paidAt,
+    updatedAt,
     createdAt,
     items = [],
   } = order;
@@ -62,41 +65,26 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
 
   // Determine stamp status
   const getStampConfig = () => {
-    if (paymentStatus === 'PAID') {
-      return {
-        text: 'LUNAS / TERVERIFIKASI',
-        className: 'stamp-paid',
-      };
-    }
+    if (status === 'CANCELLED' || paymentStatus === 'REJECTED') return { text: 'DIBATALKAN', className: 'stamp-cancelled' };
+    if (status === 'COMPLETED') return { text: 'PESANAN SELESAI • LUNAS', className: 'stamp-paid' };
+    if (paymentStatus === 'PAID') return { text: 'PEMBAYARAN BERHASIL • LUNAS', className: 'stamp-paid' };
     if (paymentStatus === 'WAITING_PAYMENT') {
       return {
         text: 'MENUNGGU PEMBAYARAN',
         className: 'stamp-waiting',
       };
     }
-    if (paymentStatus === 'COD_UNPAID' && (status === 'CONFIRMED' || status === 'PROCESSING')) {
-      return {
-        text: 'BERHASIL DICATAT • COD',
-        className: 'stamp-cod',
-      };
-    }
-    if (status === 'CANCELLED' || paymentStatus === 'REJECTED') {
-      return {
-        text: 'DIBATALKAN',
-        className: 'stamp-cancelled',
-      };
-    }
-    return {
-      text: 'BERHASIL DICATAT',
-      className: 'stamp-success',
-    };
+    if (paymentStatus === 'COD_UNPAID') return { text: 'PESANAN BERHASIL • COD', className: 'stamp-cod' };
+    return { text: 'PESANAN BERHASIL', className: 'stamp-success' };
   };
 
   const stampConfig = getStampConfig();
 
   // Banner message dinamis
   const getBannerMessage = () => {
-    if (paymentStatus === 'PAID' || (paymentStatus === 'COD_UNPAID' && status !== 'NEW')) {
+    if (status === 'COMPLETED') return { title: 'Pesanan Anda telah selesai!', subtitle: 'Terima kasih telah memesan di Sambal Joelid. Dokumen ini adalah bukti pembayaran sah Anda.' };
+    if (paymentStatus === 'PAID') return { title: 'Pembayaran berhasil diverifikasi!', subtitle: 'Pesanan Anda sedang diproses. Simpan atau cetak invoice ini sebagai bukti pembayaran resmi.' };
+    if (paymentStatus === 'COD_UNPAID' && status !== 'NEW') {
       return {
         title: 'Terima kasih! Pesanan Anda sudah kami terima.',
         subtitle: 'Simpan nomor referensi ini untuk memudahkan pengecekan.',
@@ -117,7 +105,14 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
   const bannerMsg = getBannerMessage();
 
   // Show payment box hanya jika QRIS/Transfer dan belum dibayar
-  const showPaymentBox = (paymentMethod === 'QRIS' || paymentMethod === 'TRANSFER') && paymentStatus === 'WAITING_PAYMENT';
+  const showPaymentBox = status !== 'CANCELLED' && paymentStatus !== 'PAID' && status !== 'COMPLETED' && (paymentMethod === 'QRIS' || paymentMethod === 'TRANSFER') && paymentStatus === 'WAITING_PAYMENT';
+  const handlePrintInvoice = () => {
+    const prevTitle = document.title;
+    document.title = `Invoice-${paymentStatus === 'PAID' || status === 'COMPLETED' ? 'LUNAS-' : ''}${referenceNumber}`;
+    window.print();
+    setTimeout(() => { document.title = prevTitle; }, 1000);
+  };
+  useEffect(() => { if (autoPrint && qrReady) handlePrintInvoice(); }, [autoPrint, qrReady]);
 
   // Generate WA link
   const whatsappLink = showPaymentBox ? generatePaymentProofWhatsAppLink({
@@ -213,6 +208,8 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
               <strong>{bannerMsg.title}</strong>
               <p>{bannerMsg.subtitle}</p>
             </div>
+
+            {(paymentStatus === 'PAID' || status === 'COMPLETED') && <div className="invoice-paid-badge-box"><CheckCircle2 size={20} /><strong>Pembayaran Lunas / Terverifikasi</strong><span>{paymentMethod === 'COD' ? 'COD' : paymentMethod === 'QRIS' ? 'QRIS' : 'Transfer Bank'}{(paidAt || updatedAt) ? ` · ${new Date(paidAt || updatedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB` : ''}</span></div>}
 
             {/* Table Rincian Pesanan */}
             <div className="invoice-table-wrapper">
@@ -348,7 +345,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                 <Package size={18} />
                 Pantau Status Sekarang →
               </button>
-              <button type="button" className="invoice-btn invoice-btn-secondary" onClick={() => window.print()}>
+              <button type="button" className="invoice-btn invoice-btn-secondary" onClick={handlePrintInvoice}>
                 Cetak / Simpan Invoice
               </button>
               <button type="button" className="invoice-btn invoice-btn-outline" onClick={onNavigateHome}>
@@ -360,7 +357,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
             <div className="invoice-footer">
               <div className="invoice-footer-left">
                 <div className="invoice-qr-box">
-                  <img src={qrCodeUrl} alt="QR Code Tracking" className="invoice-qr" />
+                  <img src={qrCodeUrl} alt="QR Code Tracking" className="invoice-qr" onLoad={() => setQrReady(true)} onError={() => setQrReady(true)} />
                   <span className="qr-label">SCAN STATUS PESANAN</span>
                 </div>
                 <div className="invoice-barcode">

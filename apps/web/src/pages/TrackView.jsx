@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, Clock, Copy, Headphones, MessageCircle, Package, Phone, RefreshCw, Search, ShieldCheck, XCircle } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Copy, Headphones, MessageCircle, Package, Phone, RefreshCw, Search, ShieldCheck, XCircle, FileDown, Printer } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency, formatDateTime } from '../utils/format.js';
 import { ORDER_STEPS, COMPLAINT_STEPS, COMPLAINT_CATEGORY_LABELS } from '../utils/status.js';
 import { useTrackingRealtime } from '../hooks/useTrackingRealtime.js';
 
-export default function TrackView({ initialReference = '', initialToken = '', onNavigateHome, onRouteSync }) {
+export default function TrackView({ initialReference = '', initialToken = '', onNavigateHome, onRouteSync, onOpenInvoice }) {
   const [refInput, setRefInput] = useState(initialReference);
   const [phoneLast4Input, setPhoneLast4Input] = useState('');
   const [activeAuth, setActiveAuth] = useState({
@@ -299,6 +299,13 @@ export default function TrackView({ initialReference = '', initialToken = '', on
                   <span>Diperbarui {formatDateTime(data.updatedAt)}</span>
                 </div>
               </div>
+
+              {data.type === 'order' && <div className="track-invoice-actions">
+                {(data.paymentStatus === 'PAID' || data.status === 'COMPLETED') ? <>
+                  <button type="button" className="customer-submit" onClick={() => onOpenInvoice?.(data, activeAuth, { autoPrint: true })}><FileDown size={17} /> Download Invoice (Lunas)</button>
+                  <button type="button" className="track-refresh-btn" onClick={() => onOpenInvoice?.(data, activeAuth, { autoPrint: false })}>Lihat Invoice</button>
+                </> : data.paymentStatus === 'WAITING_PAYMENT' && data.status !== 'CANCELLED' ? <button type="button" className="customer-submit" onClick={() => onOpenInvoice?.(data, activeAuth, { autoPrint: false })}>Lanjutkan Pembayaran &amp; Invoice</button> : <button type="button" className="track-refresh-btn" onClick={() => onOpenInvoice?.(data, activeAuth, { autoPrint: false })}><Printer size={16} /> Lihat / Cetak Invoice</button>}
+              </div>}
 
               {data.statusNote && (
                 <div className={`track-note-callout ${data.status === 'CANCELLED' ? 'cancelled' : ''}`}>

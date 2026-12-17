@@ -7,6 +7,7 @@ import { orderTransitions, complaintTransitions } from '../database.js';
 import { formatRupiah } from '../templates.js';
 import {
   applyStatusUpdate,
+  buildPublicTrackingPayload,
   buildTrackingUrl,
   dispatchWhatsAppNotification,
   ensureTrackingToken,
@@ -248,13 +249,11 @@ export function createRecordsRouter({ db, waha, io, trackNs, templates, publicWe
       // Emit real-time update ke admin dashboard
       io.to('admins').emit('order:updated', { id: order.id, referenceNumber: order.reference_number, paymentStatus: 'PAID', status: 'PROCESSING' });
       
-      // Emit ke tracking page pelanggan
-      trackNs.to(`track:${order.reference_number}`).emit('status-updated', {
-        status: 'PROCESSING',
-        paymentStatus: 'PAID',
-        note: 'Pembayaran telah diverifikasi dan valid',
-        timestamp: new Date().toISOString(),
-      });
+      const updatedOrderRow = db.prepare(`
+        SELECT o.*, b.name AS branch_name, b.address AS branch_address
+        FROM customer_orders o LEFT JOIN branches b ON b.id = o.branch_id WHERE o.id = ?
+      `).get(order.id);
+      trackNs.to(`track:${order.reference_number.toUpperCase()}`).emit('track:updated', buildPublicTrackingPayload(db, 'order', updatedOrderRow));
       
       // Kirim notifikasi WA ke pelanggan
       const notifyText = templates.render('notif_pembayaran_terverifikasi', {
@@ -314,12 +313,11 @@ export function createRecordsRouter({ db, waha, io, trackNs, templates, publicWe
     try {
       const order = rejectPayment(req.params.id);
       io.to('admins').emit('order:updated', { id: order.id, referenceNumber: order.reference_number, paymentStatus: 'REJECTED', status: 'CANCELLED' });
-      trackNs.to(`track:${order.reference_number}`).emit('status-updated', {
-        status: 'CANCELLED',
-        paymentStatus: 'REJECTED',
-        note: 'Bukti pembayaran tidak valid atau ditolak',
-        timestamp: new Date().toISOString(),
-      });
+      const updatedOrderRow = db.prepare(`
+        SELECT o.*, b.name AS branch_name, b.address AS branch_address
+        FROM customer_orders o LEFT JOIN branches b ON b.id = o.branch_id WHERE o.id = ?
+      `).get(order.id);
+      trackNs.to(`track:${order.reference_number.toUpperCase()}`).emit('track:updated', buildPublicTrackingPayload(db, 'order', updatedOrderRow));
       
       res.json({ success: true, message: 'Pembayaran ditolak' });
     } catch (e) {

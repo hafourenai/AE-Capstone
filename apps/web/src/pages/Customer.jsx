@@ -13,6 +13,7 @@ import ConfirmationModal from '../components/customer/ConfirmationModal.jsx';
 import InvoiceView from '../components/invoice/InvoiceView.jsx';
 import TrackView from './TrackView.jsx';
 import { resolvePaymentConfig } from '../config/paymentConfig.js';
+import { useTrackingRealtime } from '../hooks/useTrackingRealtime.js';
 
 export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyncTrack }) {
   const [menus, setMenus] = useState([]);
@@ -43,6 +44,10 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [paymentSettings, setPaymentSettings] = useState(() => resolvePaymentConfig(null));
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [pendingOrderData, setPendingOrderData] = useState(null);
+  const [invoiceAutoPrint, setInvoiceAutoPrint] = useState(false);
+  const [invoiceLiveConnected, setInvoiceLiveConnected] = useState(false);
+  const updateInvoice = useCallback((next) => setSent(current => current?.kind === 'order' && current.referenceNumber === next.referenceNumber ? { ...current, ...next, items: (next.items || current.items || []).map(item => ({ ...item, menu_name_snapshot: item.menu_name_snapshot || item.name, unit_price_snapshot: item.unit_price_snapshot ?? item.unitPrice })) } : current), []);
+  useTrackingRealtime(mode === 'invoice' ? sent : null, { token: sent?.trackingToken || '', phoneLast4: '' }, setInvoiceLiveConnected, updateInvoice);
 
   const refreshBranches = useCallback(async () => {
     try {
@@ -215,6 +220,16 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
     finally { setSubmitting(false); }
   };
 
+  const openTrackedInvoice = (payload, authInfo, { autoPrint = false } = {}) => {
+    const order = { ...payload, referenceNumber: payload.referenceNumber, customerName: payload.customerName || payload.customerNameMasked, customerPhone: payload.customerPhone || payload.customerPhoneMasked, branchName: payload.branch?.name, trackingToken: authInfo.token || '', items: (payload.items || []).map(item => ({ ...item, menu_name_snapshot: item.menu_name_snapshot || item.name, unit_price_snapshot: item.unit_price_snapshot ?? item.unitPrice })) };
+    sessionStorage.setItem(`verified-invoice:${order.referenceNumber}`, JSON.stringify({ order, phoneVerified: Boolean(authInfo.phoneLast4), phoneLast4: authInfo.phoneLast4 || '' }));
+    setSent({ ...order, kind: 'order' });
+    setInvoiceAutoPrint(autoPrint);
+    setMode('invoice');
+    const query = authInfo.token ? `?t=${encodeURIComponent(authInfo.token)}` : '';
+    window.history.replaceState({}, '', `/invoice/${encodeURIComponent(order.referenceNumber)}${query}`);
+  };
+
   const navigate = (next) => {
     setError('');
     if (next === 'track') {
@@ -322,11 +337,12 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
         onMenuQueryChange={setMenuQuery}
       />
 
-      {sent ? (
+      {mode === 'invoice' && sent?.kind === 'order' ? <InvoiceView order={sent} paymentSettings={paymentSettings} autoPrint={invoiceAutoPrint} onNavigateToTracking={() => { setMode('track'); onOpenTrack(sent.referenceNumber, sent.trackingToken || ''); }} onNavigateHome={() => navigate('home')} /> : sent ? (
         sent.kind === 'order' ? (
           <InvoiceView 
             order={sent}
             paymentSettings={paymentSettings}
+            autoPrint={invoiceAutoPrint}
             onNavigateToTracking={() => {
               const refCode = sent.referenceNumber;
               const tkn = sent.trackingToken || '';
@@ -375,6 +391,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           initialToken={trackRoute.token}
           onNavigateHome={() => navigate('home')}
           onRouteSync={onSyncTrack}
+          onOpenInvoice={openTrackedInvoice}
         />
       ) : mode === 'home' ? (
         <section className="customer-form-page cj-storefront">

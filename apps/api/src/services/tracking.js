@@ -138,7 +138,7 @@ export function buildPublicTrackingPayload(db, kind, row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     ...(isOrder
-      ? { totalAmount: row.total_amount, notes: row.notes || null, items }
+      ? { totalAmount: row.total_amount, notes: row.notes || null, items, paymentMethod: row.payment_method || 'COD', paymentStatus: row.payment_status || 'COD_UNPAID', paidAt: row.paid_at || null, customerName: row.customer_name, customerPhone: row.customer_phone }
       : { category: row.category || null, description: row.description || '' }),
     history: historyRows.map((entry) => ({
       status: entry.status,

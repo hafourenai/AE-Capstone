@@ -29,7 +29,7 @@ export function createPublicRouter({ db, catalog }) {
 
   router.get('/public/track/:reference', trackLimiter, (req, res) => {
     const result = getPublicTrackingRecord(db, req.params.reference, {
-      token: req.query.t,
+      token: req.query.t ?? req.query.token,
       phoneLast4: req.query.phoneLast4,
     });
     if (!result.ok) {
