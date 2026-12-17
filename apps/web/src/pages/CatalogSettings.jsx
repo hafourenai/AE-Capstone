@@ -588,6 +588,7 @@ export default function CatalogSettings({ token, onError }) {
             <div>
               <p className="eyebrow">PENGATURAN CABANG</p>
               <h2>Manajemen Cabang Restoran</h2>
+              <p className="catalog-summary">{branches.length} cabang · {branches.filter(b => b.is_open).length} buka · {branches.filter(b => !b.is_open).length} tutup</p>
             </div>
             <button type="button" className="action-btn-primary" onClick={openAddBranch}>
               <PlusCircle size={15} /> Tambah Cabang
@@ -609,14 +610,10 @@ export default function CatalogSettings({ token, onError }) {
 
                 <div className={`branch-card-address ${branch.address ? '' : 'empty'}`}>
                   <MapPin size={14} />
-                  <span>{branch.address || 'Alamat belum diatur — klik Edit untuk mengisi alamat cabang.'}</span>
+                  {branch.address ? <span>{branch.address}</span> : <><span>Alamat cabang belum diisi</span><button type="button" className="branch-address-edit" onClick={() => openEditBranch(branch)} disabled={saving}>Isi alamat →</button></>}
                 </div>
 
-                <p className="branch-card-desc">
-                  {branch.is_open
-                    ? 'Cabang ini beroperasi normal dan menerima pesanan dari web maupun bot WhatsApp.'
-                    : 'Cabang ditutup sementara. Pelanggan yang memesan cabang ini akan diberi tahu dan diarahkan ke cabang buka.'}
-                </p>
+                <p className="branch-card-desc">{branch.is_open ? 'Menerima pesanan Web & WhatsApp' : 'Pesanan sementara dialihkan ke cabang lain'}</p>
                 <div className="branch-card-actions">
                   <button
                     type="button"
@@ -625,26 +622,16 @@ export default function CatalogSettings({ token, onError }) {
                     disabled={saving}
                   >
                     <Power size={14} />
-                    {branch.is_open ? 'Tutup Cabang Sementara' : 'Buka Cabang Sekarang'}
+                    <span>{branch.is_open ? 'Tutup Sementara' : 'Buka Cabang'}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    onClick={() => openEditBranch(branch)}
-                    title="Edit Cabang & Alamat"
-                    disabled={saving}
-                  >
-                    <Edit2 size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-icon danger"
-                    onClick={() => handleDeleteBranch(branch)}
-                    title="Hapus Cabang"
-                    disabled={saving}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <div className="branch-card-icon-actions">
+                    <button type="button" className="btn-icon" onClick={() => openEditBranch(branch)} title="Edit Cabang & Alamat" aria-label={`Edit ${branch.name}`} disabled={saving}>
+                      <Edit2 size={15} />
+                    </button>
+                    <button type="button" className="btn-icon danger" onClick={() => handleDeleteBranch(branch)} title="Hapus Cabang" aria-label={`Hapus ${branch.name}`} disabled={saving}>
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
