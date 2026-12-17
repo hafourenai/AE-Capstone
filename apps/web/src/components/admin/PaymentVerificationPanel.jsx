@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, X, ExternalLink, AlertTriangle } from 'lucide-react';
+import { Check, X, ExternalLink, AlertTriangle, QrCode, Building2 } from 'lucide-react';
 import { currency } from '../../utils/format.js';
 import './PaymentVerificationPanel.css';
 
@@ -63,7 +63,7 @@ export default function PaymentVerificationPanel({ order, onConfirm, onReject, i
         <div className="verification-row">
           <span className="verification-label">Metode Pembayaran:</span>
           <strong className="verification-value">
-            {payment_method === 'QRIS' ? '📱 QRIS' : '🏦 Transfer Bank'}
+            {payment_method === 'QRIS' ? <><QrCode size={15} aria-hidden="true" /> QRIS</> : <><Building2 size={15} aria-hidden="true" /> Transfer Bank</>}
           </strong>
         </div>
         <div className="verification-row">

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, Check, Package } from 'lucide-react';
+import { Copy, Check, Package, QrCode, Building2, AlertTriangle, AtSign, Phone, Mail, Flame } from 'lucide-react';
 import { paymentConfig, generatePaymentProofWhatsAppLink, formatCopyableAmount } from '../../config/paymentConfig.js';
 import { currency } from '../../utils/format.js';
 import './InvoiceView.css';
@@ -63,7 +63,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
   const getStampConfig = () => {
     if (paymentStatus === 'PAID') {
       return {
-        text: '✓ LUNAS / TERVERIFIKASI',
+        text: 'LUNAS / TERVERIFIKASI',
         className: 'stamp-paid',
       };
     }
@@ -250,7 +250,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                   <span>Rp 0</span>
                 </div>
                 <div className="invoice-total-row">
-                  <span>🌶️ TOTAL:</span>
+                  <span><Flame size={18} aria-hidden="true" /> TOTAL:</span>
                   <strong>{currency(totalAmount)}</strong>
                 </div>
               </div>
@@ -260,7 +260,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
             {showPaymentBox && (
               <div className="invoice-payment-box">
                 <h3 className="payment-box-title">
-                  {paymentMethod === 'QRIS' ? '📱 Pembayaran via QRIS' : '🏦 Pembayaran via Transfer Bank'}
+                  {paymentMethod === 'QRIS' ? <><QrCode size={18} aria-hidden="true" /> Pembayaran via QRIS</> : <><Building2 size={18} aria-hidden="true" /> Pembayaran via Transfer Bank</> }
                 </h3>
 
                 {paymentMethod === 'QRIS' ? (
@@ -272,7 +272,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                       </a>
                     </div>
                     <div className="qris-warning">
-                      <strong>⚠️ PENTING:</strong> QRIS ini bersifat statis. Silakan masukkan nominal pembayaran secara manual sesuai total pesanan Anda:
+                      <strong><AlertTriangle size={15} aria-hidden="true" /> PENTING:</strong> QRIS ini bersifat statis. Silakan masukkan nominal pembayaran secara manual sesuai total pesanan Anda:
                       <div className="qris-amount">
                         <strong>{currency(totalAmount)}</strong>
                         <button
@@ -388,9 +388,9 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                 <p className="footer-tagline">{paymentConfig.FOOTER_TAGLINE}</p>
                 <p className="footer-validity">{paymentConfig.FOOTER_VALIDITY} {branchName || 'Sambal Joelid'}.</p>
                 <div className="footer-contacts">
-                  <span>📷 {paymentConfig.STORE_SOCIALS.instagram}</span>
-                  <span>📞 Telp: +62 821-XXXX-XXXX</span>
-                  <span>✉️ {paymentConfig.STORE_SOCIALS.email}</span>
+                  <span><AtSign size={14} aria-hidden="true" /> {paymentConfig.STORE_SOCIALS.instagram}</span>
+                  <span><Phone size={14} aria-hidden="true" /> Telp: +62 821-XXXX-XXXX</span>
+                  <span><Mail size={14} aria-hidden="true" /> {paymentConfig.STORE_SOCIALS.email}</span>
                 </div>
               </div>
             </div>

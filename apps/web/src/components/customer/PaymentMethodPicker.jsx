@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Check, Info } from 'lucide-react';
+import { Check, Info, Banknote, Building2, QrCode } from 'lucide-react';
 import { paymentConfig } from '../../config/paymentConfig.js';
 import './PaymentMethodPicker.css';
 
@@ -15,21 +14,21 @@ export default function PaymentMethodPicker({ value, onChange }) {
   const methods = [
     {
       id: 'COD',
-      icon: '💵',
+      icon: Banknote,
       title: 'COD (Bayar di Tempat)',
       description: 'Bayar tunai saat pesanan diterima',
       info: 'Pembayaran dilakukan langsung kepada kurir atau di outlet saat pengambilan pesanan.',
     },
     {
       id: 'TRANSFER',
-      icon: '🏦',
+      icon: Building2,
       title: 'Transfer Bank',
       description: 'Transfer ke rekening bank kami',
       info: `Transfer ke rekening ${paymentConfig.BANK_TRANSFER_ACCOUNTS[0]?.bankName || 'Bank'} kami. Detail rekening akan ditampilkan setelah pesanan dibuat.`,
     },
     {
       id: 'QRIS',
-      icon: '📱',
+      icon: QrCode,
       title: 'QRIS',
       description: 'Scan QRIS dengan e-wallet',
       info: 'Scan QRIS statis dengan aplikasi e-wallet (GoPay, OVO, Dana, dll). Masukkan nominal secara manual.',
@@ -60,7 +59,7 @@ export default function PaymentMethodPicker({ value, onChange }) {
             
             <div className="payment-method-content">
               <div className="payment-method-header">
-                <span className="payment-icon">{method.icon}</span>
+                <span className="payment-icon"><method.icon size={28} strokeWidth={1.8} aria-hidden="true" /></span>
                 <div className="payment-method-text">
                   <strong className="payment-title">{method.title}</strong>
                   <span className="payment-description">{method.description}</span>

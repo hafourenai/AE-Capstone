@@ -1,4 +1,4 @@
-import { MapPin } from 'lucide-react';
+import { MapPin, Check } from 'lucide-react';
 
 export default function BranchPicker({ branches, value, onChange, loading, error, onRetry, forComplaint = false }) {
   const openCount = branches.filter(branch => Boolean(branch.is_open)).length;
@@ -18,7 +18,7 @@ export default function BranchPicker({ branches, value, onChange, loading, error
           return <button key={branch.id} type="button" className={`cj-branch-option ${value === branch.id ? 'is-selected' : ''}`} aria-pressed={value === branch.id} disabled={!open && !forComplaint} onClick={() => onChange(value === branch.id && forComplaint ? '' : branch.id)}>
             <span className="cj-branch-option-head"><b>{branch.name}</b><span className={`cj-branch-status ${open ? 'is-open' : ''}`}>{open ? 'Buka' : 'Tutup sementara'}</span></span>
             {branch.address && <span className="cj-branch-address"><MapPin size={15} aria-hidden="true" />{branch.address}</span>}
-            <span className="cj-branch-choice">{value === branch.id ? '✓ Cabang dipilih' : open || forComplaint ? 'Pilih cabang →' : 'Belum menerima pesanan'}</span>
+            <span className="cj-branch-choice">{value === branch.id ? <><Check size={14} aria-hidden="true" /> Cabang dipilih</> : open || forComplaint ? 'Pilih cabang →' : 'Belum menerima pesanan'}</span>
           </button>;
         })}
       </div>
