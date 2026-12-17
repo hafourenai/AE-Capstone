@@ -125,7 +125,7 @@ export class CatalogService {
 
   localMenus() {
     const aliases = (menuId) => this.db.prepare('SELECT alias_raw FROM menu_aliases WHERE menu_id = ? ORDER BY alias_raw').all(menuId);
-    return this.db.prepare('SELECT id, name, category, price, stock, active, description FROM menus ORDER BY category, name').all()
+    return this.db.prepare('SELECT id, name, category, price, stock, active, description, image_url FROM menus ORDER BY category, name').all()
       .map(item => ({
         ...item,
         category: item.category || 'Lainnya',
@@ -174,7 +174,7 @@ export class CatalogService {
     })(menus);
   }
 
-  createMenu({ id, name, category = 'Lainnya', price, stock = 999, active = true, description = '', aliases = [] }) {
+  createMenu({ id, name, category = 'Lainnya', price, stock = 999, active = true, description = '', image_url = '', aliases = [] }) {
     let finalId = id;
     if (!finalId) {
       const base = normalize(name).replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '') || 'menu';
@@ -184,8 +184,8 @@ export class CatalogService {
         finalId = `${base}-${counter++}`;
       }
     }
-    this.db.prepare('INSERT INTO menus(id,name,category,price,active,stock,description,aliases) VALUES (?,?,?,?,?,?,?,?)')
-      .run(finalId, name, category || 'Lainnya', price, active ? 1 : 0, stock, description, '[]');
+    this.db.prepare('INSERT INTO menus(id,name,category,price,active,stock,description,image_url,aliases) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(finalId, name, category || 'Lainnya', price, active ? 1 : 0, stock, description, image_url, '[]');
     if (Array.isArray(aliases) && aliases.length > 0) {
       this.replaceAliases(finalId, aliases);
     }
@@ -202,9 +202,10 @@ export class CatalogService {
       stock: patch.stock ?? current.stock,
       active: patch.active === undefined ? current.active : (patch.active ? 1 : 0),
       description: patch.description ?? current.description,
+      image_url: patch.image_url ?? current.image_url ?? '',
     };
-    this.db.prepare('UPDATE menus SET name=?, category=?, price=?, stock=?, active=?, description=? WHERE id=?')
-      .run(next.name, next.category, next.price, next.stock, next.active, next.description, id);
+    this.db.prepare('UPDATE menus SET name=?, category=?, price=?, stock=?, active=?, description=?, image_url=? WHERE id=?')
+      .run(next.name, next.category, next.price, next.stock, next.active, next.description, next.image_url, id);
     if (Array.isArray(patch.aliases)) {
       this.replaceAliases(id, patch.aliases);
     }
@@ -219,7 +220,7 @@ export class CatalogService {
   }
 
   getMenu(id) {
-    const menu = this.db.prepare('SELECT id, name, category, price, stock, active, description FROM menus WHERE id = ?').get(id);
+    const menu = this.db.prepare('SELECT id, name, category, price, stock, active, description, image_url FROM menus WHERE id = ?').get(id);
     if (!menu) return null;
     return {
       ...menu,

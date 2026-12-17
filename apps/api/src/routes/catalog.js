@@ -10,6 +10,7 @@ const menuCreateInput = z.object({
   stock: z.number().int().min(0).optional().default(999),
   active: z.boolean().optional().default(true),
   description: z.string().trim().max(500).optional().default(''),
+  image_url: z.string().trim().max(500).optional().default(''),
   aliases: z.array(z.string().trim()).optional().default([]),
 });
 
@@ -20,6 +21,7 @@ const menuUpdateInput = z.object({
   stock: z.number().int().min(0).optional(),
   active: z.boolean().optional(),
   description: z.string().trim().max(500).optional(),
+  image_url: z.string().trim().max(500).optional(),
   aliases: z.array(z.string().trim()).optional(),
 });
 

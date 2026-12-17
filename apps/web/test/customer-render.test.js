@@ -54,6 +54,18 @@ test('order form requires recipient details and confirms an active WhatsApp numb
   }
 });
 
+test('menu with image_url renders a photo in With-Photo Mode', async () => {
+  const { default: MenuCard } = await server.ssrLoadModule('/src/components/customer/MenuCard.jsx');
+  const html = renderToString(createElement(MenuCard, {
+    menu: { id: 'ayam', name: 'Ayam bakar', price: 25000, image_url: 'https://example.com/ayam.jpg' },
+    quantity: 0,
+    onQuantityChange: () => {},
+  }));
+  assert.match(html, /class="cj-menu-photo"/);
+  assert.match(html, /<img[^>]+src="https:\/\/example\.com\/ayam\.jpg"/);
+  assert.match(html, /alt="Ayam bakar"/);
+});
+
 test('selected menu has an optional per-item note and no image or artwork placeholder', async () => {
   const { default: MenuCard } = await server.ssrLoadModule('/src/components/customer/MenuCard.jsx');
   const html = renderToString(createElement(MenuCard, {

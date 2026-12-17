@@ -109,6 +109,8 @@ const messagePipeline = createMessagePipeline({ db, waha, io, bot, stateStore, t
 setupHTTPMiddleware(app, env.origins);
 
 const api = express.Router();
+// QRIS is sent as a data URL; allow a larger body only for this authenticated endpoint.
+api.put('/admin/settings/payment', express.json({ limit: '2mb', verify: (req, _res, buffer) => { req.rawBody = buffer; } }));
 app.use('/api/v1', api);
 
 const authMiddleware = auth(env.jwtSecret);

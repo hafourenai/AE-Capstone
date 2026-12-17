@@ -1,5 +1,5 @@
 import { Check, Info, Banknote, Building2, QrCode } from 'lucide-react';
-import { paymentConfig } from '../../config/paymentConfig.js';
+import { resolvePaymentConfig } from '../../config/paymentConfig.js';
 import './PaymentMethodPicker.css';
 
 /**
@@ -10,7 +10,8 @@ import './PaymentMethodPicker.css';
  * - QRIS (Statis)
  * - Transfer Bank
  */
-export default function PaymentMethodPicker({ value, onChange }) {
+export default function PaymentMethodPicker({ value, onChange, paymentSettings = resolvePaymentConfig(null) }) {
+  const settings = resolvePaymentConfig(paymentSettings);
   const methods = [
     {
       id: 'COD',
@@ -24,7 +25,7 @@ export default function PaymentMethodPicker({ value, onChange }) {
       icon: Building2,
       title: 'Transfer Bank',
       description: 'Transfer ke rekening bank kami',
-      info: `Transfer ke rekening ${paymentConfig.BANK_TRANSFER_ACCOUNTS[0]?.bankName || 'Bank'} kami. Detail rekening akan ditampilkan setelah pesanan dibuat.`,
+      info: `Transfer ke rekening ${settings.bankAccounts[0]?.bankName || 'Bank'} kami. ${settings.paymentInstructions || 'Detail rekening akan ditampilkan setelah pesanan dibuat.'}`,
     },
     {
       id: 'QRIS',

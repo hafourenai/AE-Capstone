@@ -7,7 +7,11 @@ export function setupHTTPMiddleware(app, origins) {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use(cors({ origin: origins }));
-  app.use(express.json({ limit: '32kb', verify: (req, _res, buffer) => { req.rawBody = buffer; } }));
+  // The payment PUT parser is mounted selectively at the API router before the default parser.
+  app.use((req, res, next) => {
+    if (req.method === 'PUT' && req.path === '/api/v1/admin/settings/payment') return next();
+    express.json({ limit: '32kb', verify: (request, _response, buffer) => { request.rawBody = buffer; } })(req, res, next);
+  });
 }
 
 export const publicLimiter = rateLimit({

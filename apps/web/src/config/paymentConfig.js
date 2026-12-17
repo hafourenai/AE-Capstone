@@ -46,6 +46,16 @@ export const paymentConfig = {
 /**
  * Generate WhatsApp link untuk kirim bukti pembayaran
  */
+export function resolvePaymentConfig(remoteConfig) {
+  return {
+    qrisImage: remoteConfig?.qrisImage || paymentConfig.STATIC_QRIS_IMAGE_PATH,
+    qrisMerchant: remoteConfig?.qrisMerchant || 'Sambal Joelid',
+    adminWhatsapp: remoteConfig?.adminWhatsapp || paymentConfig.ADMIN_WHATSAPP_NUMBER,
+    paymentInstructions: remoteConfig?.paymentInstructions || '',
+    bankAccounts: remoteConfig?.bankAccounts?.length ? remoteConfig.bankAccounts : paymentConfig.BANK_TRANSFER_ACCOUNTS,
+  };
+}
+
 export function generatePaymentProofWhatsAppLink({
   orderId,
   customerName,
@@ -53,6 +63,7 @@ export function generatePaymentProofWhatsAppLink({
   paymentMethod,
   totalAmount,
   itemsSummary,
+  adminWhatsapp = paymentConfig.ADMIN_WHATSAPP_NUMBER,
 }) {
   const methodLabel = paymentMethod === 'QRIS' ? 'QRIS' : 'Transfer Bank';
   
@@ -67,7 +78,7 @@ export function generatePaymentProofWhatsAppLink({
 
 Berikut saya lampirkan bukti pembayarannya. Terima kasih!`;
 
-  return `https://wa.me/${paymentConfig.ADMIN_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/${adminWhatsapp}?text=${encodeURIComponent(message)}`;
 }
 
 /**

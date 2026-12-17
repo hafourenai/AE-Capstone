@@ -12,6 +12,7 @@ import PaymentMethodPicker from '../components/customer/PaymentMethodPicker.jsx'
 import ConfirmationModal from '../components/customer/ConfirmationModal.jsx';
 import InvoiceView from '../components/invoice/InvoiceView.jsx';
 import TrackView from './TrackView.jsx';
+import { resolvePaymentConfig } from '../config/paymentConfig.js';
 
 export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyncTrack }) {
   const [menus, setMenus] = useState([]);
@@ -37,6 +38,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [branchLoading, setBranchLoading] = useState(true);
   const [recipient, setRecipient] = useState({ name: '', phone: '', confirmed: false });
   const [paymentMethod, setPaymentMethod] = useState('COD');
+  const [paymentSettings, setPaymentSettings] = useState(() => resolvePaymentConfig(null));
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [pendingOrderData, setPendingOrderData] = useState(null);
 
@@ -62,6 +64,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   }, []);
 
   useEffect(() => { loadCatalog(); }, [loadCatalog]);
+  useEffect(() => { request('/public/payment-config').then(config => setPaymentSettings(resolvePaymentConfig(config))).catch(() => {}); }, []);
   useEffect(() => {
     const refresh = () => { if (document.visibilityState !== 'hidden') refreshBranches().catch(() => {}); };
     refresh();
@@ -293,12 +296,20 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
         mode={mode}
         onHome={() => { setSent(null); navigate('home'); }}
         onTrack={() => { setSent(null); navigate('track'); }}
+        cartCount={orderCount}
+        cartTotal={orderTotal}
+        onOpenCart={() => setCartOpen(true)}
+        selectedBranch={branches.find(branch => branch.id === selectedBranchId)}
+        onJumpBranch={() => document.getElementById('cj-branches')?.scrollIntoView({ behavior: 'smooth' })}
+        menuQuery={menuQuery}
+        onMenuQueryChange={setMenuQuery}
       />
 
       {sent ? (
         sent.kind === 'order' ? (
           <InvoiceView 
             order={sent}
+            paymentSettings={paymentSettings}
             onNavigateToTracking={() => {
               const refCode = sent.referenceNumber;
               const tkn = sent.trackingToken || '';
@@ -533,7 +544,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                 {mode === 'order' && <>
                   <label className="cj-phone-confirm"><input type="checkbox" name="phoneConfirmed" required checked={recipient.confirmed} onChange={e => setRecipient({ ...recipient, confirmed: e.target.checked })} /><span>Saya memastikan nomor WhatsApp di atas benar, milik saya, aktif, dan dapat dihubungi.</span></label>
                   <DeliveryFields address={address} onAddressChange={setAddress} location={location} onLocationChange={setLocation} />
-                  <PaymentMethodPicker value={paymentMethod} onChange={setPaymentMethod} />
+                  <PaymentMethodPicker value={paymentMethod} onChange={setPaymentMethod} paymentSettings={paymentSettings} />
                 </>}
               </section>
               {mode === 'order' && (

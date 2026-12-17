@@ -96,6 +96,29 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
     const response = await fetch(`${base}/admin/orders`, { headers: { Authorization: `Bearer ${token}` } });
     assert.equal(response.status, 200);
   });
+  await t.test('payment settings accept 400 KB QRIS payload and remain public; regular settings keep 32 KB limit', async () => {
+    const qrisImage = `data:image/png;base64,${Buffer.alloc(300_000, 0x61).toString('base64')}`;
+    const config = {
+      qrisImage,
+      qrisMerchant: 'Sambal Joelid Test',
+      adminWhatsapp: '6281234567890',
+      paymentInstructions: 'Transfer sesuai total pesanan.',
+      bankAccounts: [
+        { bankName: 'BCA', accountNumber: '1234567890', accountHolder: 'Sambal Joelid' },
+        { bankName: 'Mandiri', accountNumber: '9876543210', accountHolder: 'Sambal Joelid' },
+      ],
+    };
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const saved = await fetch(`${base}/admin/settings/payment`, { method: 'PUT', headers, body: JSON.stringify(config) });
+    assert.equal(saved.status, 200, await saved.text());
+    const publicConfig = await fetch(`${base}/public/payment-config`);
+    assert.equal(publicConfig.status, 200);
+    assert.deepEqual(await publicConfig.json(), config);
+
+    const oversized = JSON.stringify({ address: 'x'.repeat(41_000) });
+    const rejected = await fetch(`${base}/admin/settings`, { method: 'PUT', headers, body: oversized });
+    assert.equal(rejected.status, 413);
+  });
   await t.test('signed text reaches the real bot and streams inbound and reply to an authenticated admin', async () => {
     const socket = ioClient(`http://127.0.0.1:${port}`, { auth: { token }, reconnection: false });
     try {

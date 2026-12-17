@@ -42,6 +42,11 @@ export function openDatabase(filename) {
     CREATE INDEX IF NOT EXISTS idx_complaints_branch ON customer_complaints(branch_id);
   `);
 
+  // Migrasi additive: dukung foto menu opsional.
+  if (!db.prepare('PRAGMA table_info(menus)').all().some(col => col.name === 'image_url')) {
+    db.exec("ALTER TABLE menus ADD COLUMN image_url TEXT NOT NULL DEFAULT ''");
+  }
+
   // Migrasi additive: tambah kolom source jika belum ada
   const orderColumns = db.prepare("PRAGMA table_info(customer_orders)").all();
   if (!orderColumns.some(col => col.name === 'source')) {

@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { currency } from '../../utils/format.js';
 
 export default function MenuCard({ menu, quantity, onQuantityChange, note = '', onNoteChange }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const showPhoto = Boolean(menu.image_url && String(menu.image_url).trim() && !imgFailed);
   return (
     <article className={`menu cj-menu-card ${quantity > 0 ? 'selected' : ''}`}>
+      {showPhoto ? <div className="cj-menu-photo"><img src={menu.image_url} alt={menu.name} loading="lazy" onError={() => setImgFailed(true)} /></div> : <span className="cj-menu-category">{menu.category || 'Menu'}</span>}
       <div className="menu-info">
         <b>{menu.name}</b>
         {menu.description && <small className="menu-desc">{menu.description}</small>}

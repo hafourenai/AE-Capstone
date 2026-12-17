@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Edit2, MapPin, MessageCircle, PlusCircle, Power, Search, Store, Trash2, Utensils } from 'lucide-react';
+import { Edit2, MapPin, MessageCircle, PlusCircle, Power, Search, Store, Trash2, Utensils, CreditCard } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency } from '../utils/format.js';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import PaymentSettingsTab from '../components/admin/PaymentSettingsTab.jsx';
 
 export default function CatalogSettings({ token, onError }) {
   const [tab, setTab] = useState('menu');
@@ -32,6 +33,7 @@ export default function CatalogSettings({ token, onError }) {
     stock: 999,
     active: true,
     description: '',
+    image_url: '',
     aliasesText: '',
   });
 
@@ -94,6 +96,7 @@ export default function CatalogSettings({ token, onError }) {
       stock: menu.stock,
       active: Boolean(menu.active),
       description: menu.description || '',
+      image_url: menu.image_url || '',
       aliasesText: Array.isArray(menu.aliases) ? menu.aliases.join(', ') : '',
     });
     setMenuModal({ mode: 'edit', id: menu.id });
@@ -113,6 +116,7 @@ export default function CatalogSettings({ token, onError }) {
         stock: Number(menuForm.stock),
         active: Boolean(menuForm.active),
         description: menuForm.description,
+        image_url: menuForm.image_url,
         aliases,
       };
 
@@ -340,6 +344,7 @@ export default function CatalogSettings({ token, onError }) {
         >
           <MapPin size={15} /> Info Usaha
         </button>
+        <button type="button" className={`subtab-btn ${tab === 'payment' ? 'active' : ''}`} onClick={() => setTab('payment')}><CreditCard size={15} /> Pembayaran &amp; Handover</button>
         <button
           type="button"
           className={`subtab-btn ${tab === 'templates' ? 'active' : ''}`}
@@ -348,6 +353,8 @@ export default function CatalogSettings({ token, onError }) {
           <MessageCircle size={15} /> Template Bot <span className="subtab-badge">{Object.keys(templates).length}</span>
         </button>
       </nav>
+
+      {tab === 'payment' && <PaymentSettingsTab token={token} onNotice={flash} onError={onError} />}
 
       {/* Tab 1: Menu Makanan */}
       {tab === 'menu' && (
@@ -545,6 +552,11 @@ export default function CatalogSettings({ token, onError }) {
                         onChange={e => setMenuForm({ ...menuForm, description: e.target.value })}
                         placeholder="Contoh: Daging bebek empuk disajikan dengan serundeng gurih dan sambal pedas."
                       />
+                    </label>
+                    <label className="span-2">
+                      URL Foto Menu (Opsional)
+                      <input value={menuForm.image_url} onChange={e => setMenuForm({ ...menuForm, image_url: e.target.value })} placeholder="https://..." />
+                      <small className="field-hint">Kosongkan jika belum ada foto. Web pelanggan otomatis menampilkan desain bersih tanpa foto.</small>
                     </label>
                     <label className="span-2">
                       Alias / Variasi Nama Bot (Pisahkan dengan koma)

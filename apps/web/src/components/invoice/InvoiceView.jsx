@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Copy, Check, Package, QrCode, Building2, AlertTriangle, AtSign, Phone, Mail, Flame } from 'lucide-react';
-import { paymentConfig, generatePaymentProofWhatsAppLink, formatCopyableAmount } from '../../config/paymentConfig.js';
+import { paymentConfig, resolvePaymentConfig, generatePaymentProofWhatsAppLink, formatCopyableAmount } from '../../config/paymentConfig.js';
 import { currency } from '../../utils/format.js';
 import './InvoiceView.css';
 
@@ -16,7 +16,8 @@ import './InvoiceView.css';
  * - Footer dengan QR code tracking
  * - Responsif mobile & print-ready
  */
-export default function InvoiceView({ order, onNavigateToTracking, onNavigateHome }) {
+export default function InvoiceView({ order, onNavigateToTracking, onNavigateHome, paymentSettings = resolvePaymentConfig(null) }) {
+  const settings = resolvePaymentConfig(paymentSettings);
   const [copiedField, setCopiedField] = useState('');
 
   const copyToClipboard = async (text, field) => {
@@ -126,6 +127,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
     paymentMethod,
     totalAmount,
     itemsSummary: items.slice(0, 2).map(i => `${i.menu_name_snapshot} x${i.quantity}`).join(', ') + (items.length > 2 ? `, +${items.length - 2} item` : ''),
+    adminWhatsapp: settings.adminWhatsapp,
   }) : '';
 
   const copyableAmount = formatCopyableAmount(totalAmount);
@@ -266,8 +268,8 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                 {paymentMethod === 'QRIS' ? (
                   <div className="payment-qris">
                     <div className="qris-image-container">
-                      <img src={paymentConfig.STATIC_QRIS_IMAGE_PATH} alt="QRIS Sambal Joelid" className="qris-image" />
-                      <a href={paymentConfig.STATIC_QRIS_IMAGE_PATH} download="QRIS-Sambal-Joelid.png" className="qris-download-btn">
+                      <img src={settings.qrisImage} alt={`QRIS ${settings.qrisMerchant}`} className="qris-image" />
+                      <a href={settings.qrisImage} download={`QRIS-Sambal-Joelid.${settings.qrisImage.startsWith('data:image/webp') ? 'webp' : settings.qrisImage.startsWith('data:image/jpeg') ? 'jpg' : 'png'}`} className="qris-download-btn">
                         Download QRIS
                       </a>
                     </div>
@@ -288,7 +290,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                   </div>
                 ) : (
                   <div className="payment-transfer">
-                    {paymentConfig.BANK_TRANSFER_ACCOUNTS.map((bank, idx) => (
+                    {settings.bankAccounts.map((bank, idx) => (
                       <div key={idx} className="bank-account">
                         <div className="bank-info">
                           <strong>{bank.bankName}</strong>
