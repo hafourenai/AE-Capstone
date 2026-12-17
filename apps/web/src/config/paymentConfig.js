@@ -32,9 +32,9 @@ export const paymentConfig = {
   
   // Informasi sosial media dan kontak
   STORE_SOCIALS: {
-    instagram: '@sambaljoelid',
-    email: 'halo@sambaljoelid.com',
-    website: 'sambaljoelid.com',
+    instagram: '',
+    email: '',
+    website: '',
   },
   
   // Teks footer invoice

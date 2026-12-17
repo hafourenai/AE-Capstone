@@ -107,6 +107,7 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
     const cod = await codResponse.json();
     assert.equal(cod.paymentStatus, 'COD_UNPAID');
     assert.equal(cod.status, 'CONFIRMED');
+    assert.deepEqual(cod.items[0], { menuId: 'payment-menu', name: 'Menu Payment', menu_name_snapshot: 'Menu Payment', unitPrice: 10000, unit_price_snapshot: 10000, quantity: 1, subtotal: 10000 });
     for (const paymentMethod of ['QRIS', 'TRANSFER']) {
       const response = await createOrder(paymentMethod);
       assert.equal(response.status, 201);
@@ -122,6 +123,14 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
         assert.equal(saved.status, 'PROCESSING');
       }
     }
+  });
+  await t.test('business info saves optional contacts and exposes them publicly', async () => {
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const values = { business_name: 'Test Store', phone: '6281234567890', address: 'Jalan Test', opening_hours: '09-17', instagram: '@teststore', email: 'test@example.test', website: 'https://example.test' };
+    const saved = await fetch(`${base}/admin/settings`, { method: 'PUT', headers, body: JSON.stringify(values) });
+    assert.equal(saved.status, 200);
+    const info = await (await fetch(`${base}/public/info`)).json();
+    for (const [key, value] of Object.entries(values)) assert.equal(info[key], value);
   });
   await t.test('payment settings accept 400 KB QRIS payload and remain public; regular settings keep 32 KB limit', async () => {
     const qrisImage = `data:image/png;base64,${Buffer.alloc(300_000, 0x61).toString('base64')}`;

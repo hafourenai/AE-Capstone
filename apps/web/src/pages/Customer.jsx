@@ -42,6 +42,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [recipient, setRecipient] = useState({ name: '', phone: '', confirmed: false });
   const [paymentMethod, setPaymentMethod] = useState('COD');
   const [paymentSettings, setPaymentSettings] = useState(() => resolvePaymentConfig(null));
+  const [businessInfo, setBusinessInfo] = useState({});
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [pendingOrderData, setPendingOrderData] = useState(null);
   const [invoiceAutoPrint, setInvoiceAutoPrint] = useState(false);
@@ -71,7 +72,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   }, []);
 
   useEffect(() => { loadCatalog(); }, [loadCatalog]);
-  useEffect(() => { request('/public/payment-config').then(config => setPaymentSettings(resolvePaymentConfig(config))).catch(() => {}); }, []);
+  useEffect(() => { request('/public/payment-config').then(config => setPaymentSettings(resolvePaymentConfig(config))).catch(() => {}); request('/public/info').then(setBusinessInfo).catch(() => {}); }, []);
   useEffect(() => {
     const refresh = () => { if (document.visibilityState !== 'hidden') refreshBranches().catch(() => {}); };
     refresh();
@@ -337,7 +338,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
         onMenuQueryChange={setMenuQuery}
       />
 
-      {mode === 'invoice' && sent?.kind === 'order' ? <InvoiceView order={sent} paymentSettings={paymentSettings} autoPrint={invoiceAutoPrint} onNavigateToTracking={() => { setMode('track'); onOpenTrack(sent.referenceNumber, sent.trackingToken || ''); }} onNavigateHome={() => navigate('home')} /> : sent ? (
+      {mode === 'invoice' && sent?.kind === 'order' ? <InvoiceView order={sent} businessInfo={businessInfo} paymentSettings={paymentSettings} autoPrint={invoiceAutoPrint} onNavigateToTracking={() => { setMode('track'); onOpenTrack(sent.referenceNumber, sent.trackingToken || ''); }} onNavigateHome={() => navigate('home')} /> : sent ? (
         sent.kind === 'order' ? (
           <InvoiceView 
             order={sent}

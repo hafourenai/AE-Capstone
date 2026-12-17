@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { Copy, Check, CheckCircle2, Package, QrCode, Building2, AlertTriangle, AtSign, Phone, Mail, Flame } from 'lucide-react';
 import { paymentConfig, resolvePaymentConfig, generatePaymentProofWhatsAppLink, formatCopyableAmount } from '../../config/paymentConfig.js';
 import { currency } from '../../utils/format.js';
@@ -16,10 +17,11 @@ import './InvoiceView.css';
  * - Footer dengan QR code tracking
  * - Responsif mobile & print-ready
  */
-export default function InvoiceView({ order, onNavigateToTracking, onNavigateHome, paymentSettings = resolvePaymentConfig(null), autoPrint = false }) {
+export default function InvoiceView({ order, businessInfo = {}, onNavigateToTracking, onNavigateHome, paymentSettings = resolvePaymentConfig(null), autoPrint = false }) {
   const settings = resolvePaymentConfig(paymentSettings);
   const [copiedField, setCopiedField] = useState('');
   const [qrReady, setQrReady] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
 
   const copyToClipboard = async (text, field) => {
     try {
@@ -114,22 +116,37 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
   };
   useEffect(() => { if (autoPrint && qrReady) handlePrintInvoice(); }, [autoPrint, qrReady]);
 
-  // Generate WA link
+  const normalizedItems = (items || []).map((item, idx) => {
+    const name = item.menu_name_snapshot || item.name || `Item ${idx + 1}`;
+    const quantity = Number(item.quantity || 0);
+    const unitPrice = Number(item.unit_price_snapshot ?? item.unitPrice ?? item.price ?? 0);
+    const subtotal = Number.isFinite(Number(item.subtotal)) ? Number(item.subtotal) : unitPrice * quantity;
+    return { ...item, name, quantity, unitPrice, subtotal };
+  });
+  const safeTotal = Number.isFinite(Number(totalAmount)) ? Number(totalAmount) : normalizedItems.reduce((s, i) => s + i.subtotal, 0);
+  const storePhone = (businessInfo?.phone || order.contact?.phone || '').trim();
+  const storeInstagram = (businessInfo?.instagram || order.contact?.instagram || '').trim().replace(/^@+/, '');
+  const storeEmail = (businessInfo?.email || order.contact?.email || '').trim();
+  const storeWebsite = (businessInfo?.website || order.contact?.website || '').trim();
+  const trackingUrl = order.trackingUrl || (typeof window !== 'undefined' ? `${window.location.origin}/lacak/${encodeURIComponent(referenceNumber)}${order.trackingToken ? `?t=${encodeURIComponent(order.trackingToken)}` : ''}` : '');
+  useEffect(() => {
+    let active = true;
+    if (typeof window === 'undefined' || !trackingUrl) { setQrReady(true); return () => { active = false; }; }
+    QRCode.toDataURL(trackingUrl, { width: 160, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#164227', light: '#FFFFFF' } })
+      .then(url => { if (active) { setQrDataUrl(url); setQrReady(true); } })
+      .catch(() => { if (active) setQrReady(true); });
+    return () => { active = false; };
+  }, [trackingUrl]);
   const whatsappLink = showPaymentBox ? generatePaymentProofWhatsAppLink({
     orderId: referenceNumber,
     customerName,
     branchName: branchName || 'Sambal Joelid',
     paymentMethod,
-    totalAmount,
-    itemsSummary: items.slice(0, 2).map(i => `${i.menu_name_snapshot} x${i.quantity}`).join(', ') + (items.length > 2 ? `, +${items.length - 2} item` : ''),
+    totalAmount: safeTotal,
+    itemsSummary: normalizedItems.slice(0, 2).map(i => `${i.name} x${i.quantity}`).join(', ') + (normalizedItems.length > 2 ? `, +${normalizedItems.length - 2} item` : ''),
     adminWhatsapp: settings.adminWhatsapp,
   }) : '';
-
-  const copyableAmount = formatCopyableAmount(totalAmount);
-
-  // Generate QR Code URL for tracking (simple text QR)
-  const trackingUrl = window.location.origin + `/track/${referenceNumber}`;
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(trackingUrl)}`;
+  const copyableAmount = formatCopyableAmount(safeTotal);
 
   return (
     <div className="invoice-view">
@@ -144,7 +161,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                 <img src={paymentConfig.STORE_LOGO_PATH} alt="Sambal Joelid Logo" className="invoice-logo" />
                 <h1 className="invoice-brand-name">SAMBAL JOELID</h1>
                 <p className="invoice-tagline">PEDESNYA KELEWATAN!</p>
-                <p className="invoice-branch-info">{branchName || 'Cabang Pusat'} • Telp: +62 821-XXXX-XXXX</p>
+                <p className="invoice-branch-info">{branchName || 'Sambal Joelid'}{storePhone ? ` • Telp: ${storePhone}` : ''}</p>
               </div>
               
               <div className={`invoice-stamp ${stampConfig.className}`}>
@@ -192,7 +209,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                 </div>
                 <div className="invoice-meta-row">
                   <span className="invoice-meta-label">METODE PEMESANAN:</span>
-                  <span className="invoice-meta-value">WhatsApp Order / Takeaway</span>
+                  <span className="invoice-meta-value">{order.source === 'WHATSAPP' ? 'WhatsApp Order' : 'Web Pemesanan'}</span>
                 </div>
                 <div className="invoice-meta-row">
                   <span className="invoice-meta-label">METODE PEMBAYARAN:</span>
@@ -224,15 +241,15 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((item, idx) => (
+                  {normalizedItems.map((item, idx) => (
                     <tr key={item.id || idx}>
                       <td className="col-no">{String(idx + 1).padStart(2, '0')}</td>
                       <td className="col-item">
-                        <strong>{item.menu_name_snapshot}</strong>
+                        <strong>{item.name}</strong>
                         {item.note && <small className="item-note">Catatan: {item.note}</small>}
                       </td>
                       <td className="col-qty">{item.quantity} Porsi</td>
-                      <td className="col-price">{currency(item.unit_price_snapshot)}</td>
+                      <td className="col-price">{currency(item.unitPrice)}</td>
                       <td className="col-total">{currency(item.subtotal)}</td>
                     </tr>
                   ))}
@@ -242,7 +259,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
               <div className="invoice-summary">
                 <div className="invoice-summary-row">
                   <span>Subtotal:</span>
-                  <span>{currency(totalAmount)}</span>
+                  <span>{currency(safeTotal)}</span>
                 </div>
                 <div className="invoice-summary-row">
                   <span>Biaya Layanan & Ongkir:</span>
@@ -250,7 +267,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                 </div>
                 <div className="invoice-total-row">
                   <span><Flame size={18} aria-hidden="true" /> TOTAL:</span>
-                  <strong>{currency(totalAmount)}</strong>
+                  <strong>{currency(safeTotal)}</strong>
                 </div>
               </div>
             </div>
@@ -273,7 +290,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                     <div className="qris-warning">
                       <strong><AlertTriangle size={15} aria-hidden="true" /> PENTING:</strong> QRIS ini bersifat statis. Silakan masukkan nominal pembayaran secara manual sesuai total pesanan Anda:
                       <div className="qris-amount">
-                        <strong>{currency(totalAmount)}</strong>
+                        <strong>{currency(safeTotal)}</strong>
                         <button
                           type="button"
                           className="copy-amount-btn"
@@ -308,7 +325,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                     <div className="transfer-amount-box">
                       <span>Nominal Transfer Exact:</span>
                       <div className="transfer-amount">
-                        <strong>{currency(totalAmount)}</strong>
+                        <strong>{currency(safeTotal)}</strong>
                         <button
                           type="button"
                           className="copy-amount-btn"
@@ -340,7 +357,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
             </div>
 
             {/* Action Buttons */}
-            <div className="invoice-actions print:hidden">
+            <div className="invoice-actions no-print">
               <button type="button" className="invoice-btn invoice-btn-primary" onClick={onNavigateToTracking}>
                 <Package size={18} />
                 Pantau Status Sekarang →
@@ -357,7 +374,7 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
             <div className="invoice-footer">
               <div className="invoice-footer-left">
                 <div className="invoice-qr-box">
-                  <img src={qrCodeUrl} alt="QR Code Tracking" className="invoice-qr" onLoad={() => setQrReady(true)} onError={() => setQrReady(true)} />
+                  <a href={trackingUrl} aria-label="Buka pelacakan pesanan"><img src={qrDataUrl} alt="QR Code Tracking" className="invoice-qr" /></a>
                   <span className="qr-label">SCAN STATUS PESANAN</span>
                 </div>
                 <div className="invoice-barcode">
@@ -386,11 +403,12 @@ export default function InvoiceView({ order, onNavigateToTracking, onNavigateHom
                 <p className="footer-thank-you">{paymentConfig.FOOTER_THANK_YOU}</p>
                 <p className="footer-tagline">{paymentConfig.FOOTER_TAGLINE}</p>
                 <p className="footer-validity">{paymentConfig.FOOTER_VALIDITY} {branchName || 'Sambal Joelid'}.</p>
-                <div className="footer-contacts">
-                  <span><AtSign size={14} aria-hidden="true" /> {paymentConfig.STORE_SOCIALS.instagram}</span>
-                  <span><Phone size={14} aria-hidden="true" /> Telp: +62 821-XXXX-XXXX</span>
-                  <span><Mail size={14} aria-hidden="true" /> {paymentConfig.STORE_SOCIALS.email}</span>
-                </div>
+                {(storeInstagram || storePhone || storeEmail || storeWebsite) && <div className="footer-contacts">
+                  {storeInstagram && <span><AtSign size={14} aria-hidden="true" /> @{storeInstagram}</span>}
+                  {storePhone && <span><Phone size={14} aria-hidden="true" /> Telp: {storePhone}</span>}
+                  {storeEmail && <span><Mail size={14} aria-hidden="true" /> {storeEmail}</span>}
+                  {storeWebsite && <span>{storeWebsite}</span>}
+                </div>}
               </div>
             </div>
           </div>

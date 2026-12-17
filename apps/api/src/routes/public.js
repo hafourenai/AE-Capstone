@@ -23,8 +23,8 @@ export function createPublicRouter({ db, catalog }) {
   });
 
   router.get('/public/info', (_, res) => {
-    const settings = Object.fromEntries(rows('SELECT key, value FROM business_settings').map(row => [row.key, row.value]));
-    res.json(settings);
+    const settings = Object.fromEntries(rows("SELECT key, value FROM business_settings WHERE key IN ('business_name','phone','address','opening_hours','instagram','email','website')").map(row => [row.key, row.value]));
+    res.json(Object.fromEntries(['business_name','phone','address','opening_hours','instagram','email','website'].map(key => [key, settings[key] || ''])));
   });
 
   router.get('/public/track/:reference', trackLimiter, (req, res) => {

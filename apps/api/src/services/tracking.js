@@ -110,7 +110,7 @@ export function buildPublicTrackingPayload(db, kind, row) {
   const isOrder = kind === 'order';
   const historyRows = getStatusHistory(db, kind, row);
   const settings = Object.fromEntries(
-    db.prepare("SELECT key, value FROM business_settings WHERE key IN ('business_name', 'phone', 'opening_hours', 'address')").all().map((r) => [r.key, r.value])
+    db.prepare("SELECT key, value FROM business_settings WHERE key IN ('business_name', 'phone', 'opening_hours', 'address', 'instagram', 'email', 'website')").all().map((r) => [r.key, r.value])
   );
 
   const items = isOrder
@@ -151,6 +151,9 @@ export function buildPublicTrackingPayload(db, kind, row) {
       phone: settings.phone || '',
       openingHours: settings.opening_hours || '',
       address: settings.address || '',
+      instagram: settings.instagram || '',
+      email: settings.email || '',
+      website: settings.website || '',
     },
   };
 }

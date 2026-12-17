@@ -137,7 +137,7 @@ export function createRecordsRouter({ db, waha, io, trackNs, templates, publicWe
       return {
         order: { id: orderId, referenceNumber: reference, totalAmount: total, trackingToken, trackingUrl, paymentMethod, paymentStatus, status: orderStatus },
         branchName: branch.name,
-        itemsData: menus.map(i => ({ name: i.menu.name, quantity: i.quantity })),
+        itemsData: menus.map(i => ({ menuId: i.menu.id, name: i.menu.name, menu_name_snapshot: i.menu.name, unitPrice: i.menu.price, unit_price_snapshot: i.menu.price, quantity: i.quantity, subtotal: i.menu.price * i.quantity })),
       };
     });
     try {

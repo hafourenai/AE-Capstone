@@ -1,3 +1,4 @@
+@media print { .customer-header, .customer-footer, .cart-sticky-bar, .cj-toast, .cj-cart-toast, .invoice-actions, .no-print { display: none !important; } html, body, .customer-main, .customer-page { background: #fff !important; margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: 0 !important; } }
 @keyframes cj-spin { to { transform: rotate(360deg); } }
 @keyframes cj-shimmer { to { background-position-x: -200%; } }
 

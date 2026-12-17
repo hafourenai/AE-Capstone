@@ -7,6 +7,9 @@ const settingsInput = z.object({
   address: z.string().trim().max(500).optional(),
   phone: z.string().trim().max(40).optional(),
   business_name: z.string().trim().max(120).optional(),
+  instagram: z.string().trim().max(120).optional(),
+  email: z.string().trim().max(254).optional(),
+  website: z.string().trim().max(255).optional(),
 });
 
 export function createSettingsRouter({ db }) {

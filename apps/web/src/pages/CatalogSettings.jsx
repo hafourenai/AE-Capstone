@@ -10,7 +10,7 @@ export default function CatalogSettings({ token, onError }) {
   const [menus, setMenus] = useState([]);
   const [branches, setBranches] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [settings, setSettings] = useState({ opening_hours: '', address: '', phone: '', business_name: '' });
+  const [settings, setSettings] = useState({ opening_hours: '', address: '', phone: '', business_name: '', instagram: '', email: '', website: '' });
   const [templates, setTemplates] = useState({});
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
@@ -707,10 +707,13 @@ export default function CatalogSettings({ token, onError }) {
             <div><p className="eyebrow">INFORMASI BISNIS</p><h2>Jam buka &amp; lokasi</h2></div>
           </div>
           <form className="settings-form" onSubmit={saveSettings}>
-            <label>Nama usaha<input value={settings.business_name || ''} onChange={e => setSettings({ ...settings, business_name: e.target.value })} /></label>
-            <label>Jam operasional<input value={settings.opening_hours || ''} onChange={e => setSettings({ ...settings, opening_hours: e.target.value })} placeholder="Setiap hari 09.00–21.00" /></label>
-            <label>Alamat usaha<input value={settings.address || ''} onChange={e => setSettings({ ...settings, address: e.target.value })} placeholder="Jl. ..." /></label>
-            <label>Nomor telepon / WhatsApp<input value={settings.phone || ''} onChange={e => setSettings({ ...settings, phone: e.target.value })} /></label>
+            <label>Nama Usaha<input value={settings.business_name || ''} onChange={e => setSettings({ ...settings, business_name: e.target.value })} /></label>
+            <label>Nomor Telepon / WhatsApp Usaha<input value={settings.phone || ''} onChange={e => setSettings({ ...settings, phone: e.target.value })} /></label>
+            <label>Instagram<input value={settings.instagram || ''} onChange={e => setSettings({ ...settings, instagram: e.target.value })} placeholder="Contoh: @sambaljoelid" /></label>
+            <label>Email Usaha<input value={settings.email || ''} onChange={e => setSettings({ ...settings, email: e.target.value })} placeholder="Contoh: halo@sambaljoelid.com" /></label>
+            <label>Website<input value={settings.website || ''} onChange={e => setSettings({ ...settings, website: e.target.value })} placeholder="https://" /></label>
+            <label>Jam Buka<input value={settings.opening_hours || ''} onChange={e => setSettings({ ...settings, opening_hours: e.target.value })} placeholder="Setiap hari 09.00–21.00" /></label>
+            <label>Alamat<input value={settings.address || ''} onChange={e => setSettings({ ...settings, address: e.target.value })} placeholder="Jl. ..." /></label>
             <button className="action-btn-primary" style={{ justifySelf: 'start', marginTop: 10 }} disabled={saving}>Simpan Informasi Usaha</button>
           </form>
         </section>
