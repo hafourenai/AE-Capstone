@@ -122,7 +122,7 @@ export function createRecordsRouter({ db, waha, io, trackNs, templates, publicWe
       } else {
         // QRIS atau TRANSFER harus menunggu verifikasi admin
         paymentStatus = 'WAITING_PAYMENT';
-        orderStatus = 'PENDING_PAYMENT';
+        orderStatus = 'NEW';
       }
       
       const result = db.prepare(
@@ -162,8 +162,16 @@ export function createRecordsRouter({ db, waha, io, trackNs, templates, publicWe
         timeoutMs: 5000,
       }).catch((err) => console.error('[Web Order WA Notify Error]', err.message));
     } catch (e) {
-      const message = e.message === 'BRANCH_CLOSED' ? `Cabang ${e.branchName || ''} saat ini sedang tutup. Silakan pilih cabang lain yang buka.` : 'Pesanan tidak dapat diproses.';
-      res.status(422).json({ error: e.message, message });
+      const businessErrors = {
+        BRANCH_CLOSED: `Cabang ${e.branchName || ''} saat ini sedang tutup. Silakan pilih cabang lain yang buka.`,
+        BRANCH_NOT_FOUND: 'Cabang yang dipilih tidak ditemukan.',
+        MENU_NOT_FOUND: 'Salah satu menu sudah tidak tersedia. Silakan muat ulang halaman.',
+        INSUFFICIENT_STOCK: 'Stok menu tidak mencukupi untuk jumlah yang dipesan.',
+      };
+      const message = businessErrors[e.message];
+      if (message) return res.status(422).json({ error: e.message, message });
+      console.error('[Public Order Error]', e);
+      res.status(500).json({ error: e.message, message: 'Pesanan tidak dapat diproses.' });
     }
   });
 

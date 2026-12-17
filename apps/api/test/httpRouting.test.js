@@ -96,6 +96,33 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
     const response = await fetch(`${base}/admin/orders`, { headers: { Authorization: `Bearer ${token}` } });
     assert.equal(response.status, 200);
   });
+  await t.test('public orders preserve allowed statuses for COD, QRIS and transfer; QRIS payment can be confirmed', async () => {
+    const branch = await post('/admin/branches', JSON.stringify({ id: 'payment-test', name: 'Cabang Payment Test', is_open: true }), { Authorization: `Bearer ${token}` });
+    assert.equal(branch.status, 201, await branch.text());
+    const menu = await fetch(`${base}/admin/menus`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'payment-menu', name: 'Menu Payment', category: 'Test', price: 10000, stock: 20 }) });
+    assert.equal(menu.status, 201, await menu.text());
+    const createOrder = async paymentMethod => post('/public/orders', JSON.stringify({ customerName: 'Test Customer', customerPhone: '6281234567890', branchId: 'payment-test', items: [{ menuId: 'payment-menu', quantity: 1 }], paymentMethod }));
+    const codResponse = await createOrder('COD');
+    assert.equal(codResponse.status, 201);
+    const cod = await codResponse.json();
+    assert.equal(cod.paymentStatus, 'COD_UNPAID');
+    assert.equal(cod.status, 'CONFIRMED');
+    for (const paymentMethod of ['QRIS', 'TRANSFER']) {
+      const response = await createOrder(paymentMethod);
+      assert.equal(response.status, 201);
+      const order = await response.json();
+      assert.equal(order.paymentStatus, 'WAITING_PAYMENT');
+      assert.equal(order.status, 'NEW');
+      if (paymentMethod === 'QRIS') {
+        const confirmed = await post(`/admin/orders/${order.id}/confirm-payment`, '{}', { Authorization: `Bearer ${token}` });
+        assert.equal(confirmed.status, 200, await confirmed.text());
+        const detail = await fetch(`${base}/admin/orders/${order.id}`, { headers: { Authorization: `Bearer ${token}` } });
+        const saved = await detail.json();
+        assert.equal(saved.payment_status, 'PAID');
+        assert.equal(saved.status, 'PROCESSING');
+      }
+    }
+  });
   await t.test('payment settings accept 400 KB QRIS payload and remain public; regular settings keep 32 KB limit', async () => {
     const qrisImage = `data:image/png;base64,${Buffer.alloc(300_000, 0x61).toString('base64')}`;
     const config = {
