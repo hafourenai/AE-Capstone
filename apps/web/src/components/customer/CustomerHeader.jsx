@@ -16,7 +16,7 @@ export default function CustomerHeader({ mode, onHome, onTrack, cartCount = 0, c
         <button type="button" className={`customer-header-track ${mode === 'track' ? 'active' : ''}`} onClick={onTrack}><ClipboardList size={17} /> Lacak Pesanan</button>
         <button type="button" className="customer-header-cart" onClick={onOpenCart} aria-label="Buka keranjang pesanan">
           <ShoppingCart size={18} /><span>Keranjang{cartCount > 0 && <><span className="desktop-cart-total"> ({cartCount}) • {currency(cartTotal)}</span><span className="mobile-cart-total"> ({cartCount})</span></>}</span>
-          {cartCount > 0 && <b className="cart-count-badge">{cartCount}</b>}
+          {cartCount > 0 && <b key={cartCount} className="cart-count-badge">{cartCount}</b>}
         </button>
       </div>
     </header>

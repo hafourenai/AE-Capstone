@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Headphones, Package, RefreshCw, Search, ShoppingCart } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency } from '../utils/format.js';
@@ -30,6 +30,8 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
   const [submitting, setSubmitting] = useState(false);
   const [copiedReference, setCopiedReference] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartToast, setCartToast] = useState(null);
+  const cartToastTimer = useRef(null);
   const [address, setAddress] = useState('');
   const [location, setLocation] = useState(null);
   const [itemNotes, setItemNotes] = useState({});
@@ -221,7 +223,22 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
       setMode(next);
     }
   };
-  const setQuantity = (menuId, value) => setQuantities(current => ({ ...current, [menuId]: Math.max(0, Math.min(99, Number(value) || 0)) }));
+  const setQuantity = (menuId, value) => {
+    const next = Math.max(0, Math.min(99, Number(value) || 0));
+    setQuantities(current => {
+      const previous = current[menuId] || 0;
+      if (next > previous) {
+        const menu = menus.find(item => item.id === menuId);
+        if (menu) {
+          setCartToast({ id: `${menuId}-${Date.now()}`, name: menu.name });
+          window.clearTimeout(cartToastTimer.current);
+          cartToastTimer.current = window.setTimeout(() => setCartToast(null), 2200);
+        }
+      }
+      return { ...current, [menuId]: next };
+    });
+  };
+  useEffect(() => () => window.clearTimeout(cartToastTimer.current), []);
   const orderCount = Object.values(quantities).reduce((sum, qty) => sum + qty, 0);
   const orderTotal = menus.reduce((sum, menu) => sum + menu.price * (quantities[menu.id] || 0), 0);
   const selectedMenus = useMemo(() => menus.filter(m => (quantities[m.id] || 0) > 0), [menus, quantities]);
@@ -474,7 +491,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                       </div>
                     )}
 
-                    <div className="menu-groups">
+                    <div className="menu-groups" key={activeCategory}>
                       {Object.entries(groupedMenus).map(([category, items]) => (
                         <div key={category} className="menu-group-block">
                           <div className="menu-group-head">
@@ -482,9 +499,9 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
                             <span className="menu-group-count">{items.length} menu</span>
                           </div>
                           <div className="menu-list">
-                            {items.map(m => {
+                            {items.map((m, index) => {
                               const qty = quantities[m.id] || 0;
-                              return <MenuCard key={m.id} menu={m} quantity={qty} onQuantityChange={setQuantity} note={itemNotes[m.id] || ''} onNoteChange={setItemNote} />;
+                              return <MenuCard key={m.id} menu={m} quantity={qty} onQuantityChange={setQuantity} note={itemNotes[m.id] || ''} onNoteChange={setItemNote} cardIndex={index} />;
                             })}
                           </div>
                         </div>
@@ -586,6 +603,7 @@ export default function Customer({ mode, setMode, trackRoute, onOpenTrack, onSyn
           <button type="button" onClick={() => setCartOpen(true)}>Lihat keranjang →</button>
         </div>
       )}
+      {cartToast && !cartOpen && <div key={cartToast.id} className="cj-cart-toast" role="status"><Check size={18} /><span>{cartToast.name} ditambahkan ke keranjang</span><button type="button" onClick={() => { window.clearTimeout(cartToastTimer.current); setCartToast(null); setCartOpen(true); }}>Lihat</button></div>}
       <CartDrawer open={cartOpen} items={selectedMenus} quantities={quantities} total={orderTotal} onQuantityChange={setQuantity} onClose={() => setCartOpen(false)} onCheckout={() => {
         setCartOpen(false);
         navigate('order');
