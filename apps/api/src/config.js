@@ -1,6 +1,6 @@
 import 'dotenv/config';
 
-const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(s => s.trim()).filter(Boolean);
+const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,https://sambal-joelid.vercel.app').split(',').map(s => s.trim()).filter(Boolean);
 const defaultPublicWebUrl = corsOrigins.find(o => !o.includes('admin.')) || corsOrigins[0] || 'http://localhost:5173';
 
 export const env = {
@@ -8,6 +8,8 @@ export const env = {
   dbPath: process.env.CUSTOMER_MODULE_DB_PATH || './data/customer-module.sqlite',
   jwtSecret: process.env.JWT_SECRET || 'development-only-change-me',
   password: process.env.ADMIN_PASSWORD || 'change-this-before-production',
+  fsIntegrationId: process.env.FS_INTEGRATION_ID || 'sambal-joelid-fs',
+  fsIntegrationKey: process.env.FS_INTEGRATION_KEY || 'development-fs-integration-key',
   origins: corsOrigins,
   publicWebUrl: (process.env.PUBLIC_WEB_URL || defaultPublicWebUrl).trim().replace(/\/+$/, ''),
   wahaBaseUrl: process.env.WAHA_BASE_URL || 'http://127.0.0.1:3000',
@@ -45,4 +47,7 @@ if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process
 }
 if (process.env.NODE_ENV === 'production' && (!process.env.WAHA_API_KEY || !process.env.WAHA_WEBHOOK_SECRET)) {
   throw new Error('WAHA_API_KEY dan WAHA_WEBHOOK_SECRET wajib diatur pada production.');
+}
+if (process.env.NODE_ENV === 'production' && (!process.env.FS_INTEGRATION_KEY || process.env.FS_INTEGRATION_KEY === 'development-fs-integration-key')) {
+  console.warn('[CONFIG] FS_INTEGRATION_KEY belum diatur dengan nilai acak yang kuat untuk integrasi FS.');
 }

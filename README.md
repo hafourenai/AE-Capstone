@@ -47,3 +47,35 @@ node test/eval/run.js --live           # butuh llama-server; target akurasi >=85
 ```
 
 Deployment artifacts tersedia dalam `ops/`: systemd API, systemd timer backup, Nginx proxy untuk `api.joelid.hontalk.my.id`, dan skrip backup yang aman untuk SQLite WAL. Frontend production menggunakan `https://joelid.hontalk.my.id`. Salin `.env.vps.example` ke `.env` hanya pada VPS. Konfigurasi ini tidak berlaku untuk Termux; lihat komentar `TERMUX NOTE` pada file tersebut.
+
+## Integrasi Panel WhatsApp & FS (`sambal-joelid.vercel.app`)
+
+Panel frontend (`apps/web`) kini berjalan langsung sebagai **Workspace WhatsApp standalone** tanpa sidebar dan tanpa form login password. Akses API panel (`/api/v1/panel/whatsapp/*`) diamankan dengan whitelist origin via `CORS_ORIGINS` (sertakan `https://sambal-joelid.vercel.app` dan domain panel WA).
+
+### Endpoint Server-to-Server untuk Tim FS
+Untuk mengirim pesan / notifikasi WhatsApp dari backend Next.js/Vercel (`sambal-joelid.vercel.app`) ke server ini, gunakan header autentikasi:
+
+- `X-Integration-Id`: nilai `FS_INTEGRATION_ID` (default: `sambal-joelid-fs`)
+- `X-Integration-Key`: nilai `FS_INTEGRATION_KEY` (wajib acak & rahasia di production)
+
+Contoh `POST`:
+
+```js
+await fetch('https://<domain-api-kamu>/api/v1/integrations/fs/messages', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'X-Integration-Id': process.env.WA_FS_INTEGRATION_ID,
+    'X-Integration-Key': process.env.WA_FS_INTEGRATION_KEY,
+  },
+  body: JSON.stringify({
+    customerPhone: '6281234567890',
+    customerName: 'Aldi',
+    message: 'Halo Kak Aldi, pesanan Anda sedang diproses!',
+    mode: 'AI_ACTIVE', // opsional: AI_ACTIVE | WAITING_ADMIN | ADMIN_ACTIVE
+    internalNote: 'Order dari sambal-joelid.vercel.app', // opsional
+  }),
+});
+```
+
+Endpoint cek status koneksi WAHA untuk FS: `GET /api/v1/integrations/fs/status` (dengan header yang sama).

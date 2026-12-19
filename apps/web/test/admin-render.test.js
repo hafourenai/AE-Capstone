@@ -7,7 +7,7 @@ import { renderToString } from 'react-dom/server';
 import { createServer } from 'vite';
 
 let server;
-let Admin;
+let WhatsAppPanel;
 
 before(async () => {
   server = await createServer({
@@ -15,54 +15,28 @@ before(async () => {
     server: { middlewareMode: true, hmr: false, watch: null },
     appType: 'custom',
   });
-  ({ default: Admin } = await server.ssrLoadModule('/src/pages/Admin.jsx'));
+  ({ default: WhatsAppPanel } = await server.ssrLoadModule('/src/pages/WhatsAppPanel.jsx'));
 });
 
 after(async () => {
   await server?.close();
 });
 
-test('admin access view asks only for password without email field', (t) => {
-  const prevLocalStorage = globalThis.localStorage;
-  const prevWindow = globalThis.window;
-  const prevDocument = globalThis.document;
-
-  globalThis.localStorage = {
-    getItem: () => null,
-    setItem: () => {},
-    removeItem: () => {},
-  };
-  globalThis.window = {
-    matchMedia: () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }),
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  };
-  globalThis.document = {
-    documentElement: { dataset: {} },
-  };
-
-  t.after(() => {
-    if (prevLocalStorage === undefined) delete globalThis.localStorage;
-    else globalThis.localStorage = prevLocalStorage;
-    if (prevWindow === undefined) delete globalThis.window;
-    else globalThis.window = prevWindow;
-    if (prevDocument === undefined) delete globalThis.document;
-    else globalThis.document = prevDocument;
-  });
-
-  const html = renderToString(createElement(Admin));
-  assert.match(html, /name="password"/);
-  assert.match(html, /type="password"/);
-  assert.doesNotMatch(html, /name="email"/);
-  assert.doesNotMatch(html, /type="email"/);
+test('standalone WhatsApp panel renders without login password or sidebar', () => {
+  const html = renderToString(createElement(WhatsAppPanel));
+  assert.match(html, /WhatsApp/);
+  assert.match(html, /Cari nama atau nomor/);
+  assert.match(html, /Pilih percakapan/);
+  assert.match(html, /Semua/);
+  assert.match(html, /Perlu dibalas/);
+  assert.match(html, /Selesai/);
+  assert.doesNotMatch(html, /type="password"/);
+  assert.doesNotMatch(html, /admin-sidebar/);
 });
 
-test('main entry renders admin panel directly without customer routes', () => {
+test('main entry renders WhatsAppPanel directly without legacy admin sidebar', () => {
   const mainSource = fs.readFileSync(new URL('../src/main.jsx', import.meta.url), 'utf8');
+  assert.match(mainSource, /WhatsAppPanel/);
+  assert.doesNotMatch(mainSource, /AdminSession/);
   assert.doesNotMatch(mainSource, /Customer/);
-  assert.doesNotMatch(mainSource, /parseCustomerRoute/);
 });

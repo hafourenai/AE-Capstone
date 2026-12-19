@@ -230,6 +230,19 @@ export function openDatabase(filename) {
   if (!conversationColumns.some(col => col.name === 'paused_until')) {
     db.exec('ALTER TABLE whatsapp_conversations ADD COLUMN paused_until TEXT');
   }
+  if (!conversationColumns.some(col => col.name === 'is_resolved')) {
+    db.exec('ALTER TABLE whatsapp_conversations ADD COLUMN is_resolved INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!conversationColumns.some(col => col.name === 'internal_notes')) {
+    db.exec("ALTER TABLE whatsapp_conversations ADD COLUMN internal_notes TEXT NOT NULL DEFAULT ''");
+  }
+  const messageColumns = db.prepare("PRAGMA table_info(whatsapp_messages)").all();
+  if (!messageColumns.some(col => col.name === 'delivery_status')) {
+    db.exec("ALTER TABLE whatsapp_messages ADD COLUMN delivery_status TEXT NOT NULL DEFAULT 'SENT'");
+  }
+  if (!messageColumns.some(col => col.name === 'error_message')) {
+    db.exec('ALTER TABLE whatsapp_messages ADD COLUMN error_message TEXT');
+  }
   const branchColumns = db.prepare("PRAGMA table_info(branches)").all();
   if (!branchColumns.some(col => col.name === 'is_open')) {
     db.exec('ALTER TABLE branches ADD COLUMN is_open INTEGER NOT NULL DEFAULT 1');

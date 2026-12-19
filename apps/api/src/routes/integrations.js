@@ -68,7 +68,12 @@ export function createIntegrationsRouter({ waha, env, messagePipeline, llm, llmH
   return router;
 }
 
-export function createMessagePipeline({ db, waha, io, bot, stateStore, templates, messageLogger, env, messageRateBuckets }) {
+export function createMessagePipeline({ db, waha, io, waPanelNs = null, bot, stateStore, templates, messageLogger, env, messageRateBuckets }) {
+  const emitWhatsApp = (event, payload) => {
+    io?.to?.('admins')?.emit(event, payload);
+    waPanelNs?.emit(event, payload);
+  };
+
   function isRateLimited(phoneNumber) {
     const now = Date.now();
     const recent = (messageRateBuckets.get(phoneNumber) || []).filter(timestamp => now - timestamp < env.whatsappRateWindowMs);
@@ -77,32 +82,37 @@ export function createMessagePipeline({ db, waha, io, bot, stateStore, templates
     return recent.length > env.whatsappRateMax;
   }
 
-  function upsertConversation(phone, chatId) {
-    const conv = db.prepare('SELECT id, last_message_at FROM whatsapp_conversations WHERE chat_id = ? OR phone = ?').get(chatId, phone);
+  function upsertConversation(phone, chatId, pushName = '') {
+    const cleanName = String(pushName || '').trim();
+    const conv = db.prepare('SELECT id, customer_name, last_message_at FROM whatsapp_conversations WHERE chat_id = ? OR phone = ?').get(chatId, phone);
     if (!conv) {
-      const result = db.prepare('INSERT INTO whatsapp_conversations(phone, chat_id, state, created_at, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)').run(phone, chatId, 'AI_ACTIVE');
+      const result = db.prepare('INSERT INTO whatsapp_conversations(phone, chat_id, customer_name, state, is_resolved, created_at, updated_at) VALUES (?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)').run(phone, chatId, cleanName || null, 'AI_ACTIVE');
       return { id: Number(result.lastInsertRowid), previousLastMessageAt: null };
     }
-    db.prepare('UPDATE whatsapp_conversations SET chat_id = ?, phone = ? WHERE id = ?').run(chatId, phone, conv.id);
+    if (cleanName && !conv.customer_name) {
+      db.prepare('UPDATE whatsapp_conversations SET chat_id = ?, phone = ?, customer_name = ? WHERE id = ?').run(chatId, phone, cleanName, conv.id);
+    } else {
+      db.prepare('UPDATE whatsapp_conversations SET chat_id = ?, phone = ? WHERE id = ?').run(chatId, phone, conv.id);
+    }
     return { id: conv.id, previousLastMessageAt: conv.last_message_at };
   }
 
   function saveInbound(conversationId, messageId, content) {
-    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-      .run(conversationId, messageId, 'INBOUND', 'CUSTOMER', content);
-    db.prepare('UPDATE whatsapp_conversations SET last_message_at = CURRENT_TIMESTAMP WHERE id = ?').run(conversationId);
-    io.to('admins').emit('whatsapp:message-received', { conversationId, sender: 'CUSTOMER' });
+    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, delivery_status, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+      .run(conversationId, messageId, 'INBOUND', 'CUSTOMER', content, 'SENT');
+    db.prepare('UPDATE whatsapp_conversations SET last_message_at = CURRENT_TIMESTAMP, is_resolved = 0 WHERE id = ?').run(conversationId);
+    emitWhatsApp('whatsapp:message-received', { conversationId, sender: 'CUSTOMER' });
   }
 
   async function markHandoff(conversationId, chatId, text) {
     const crypto = await import('node:crypto');
-    db.prepare("UPDATE whatsapp_conversations SET state='WAITING_ADMIN', paused_until=NULL, handoff=1, bot_state='HANDOFF', updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    db.prepare("UPDATE whatsapp_conversations SET state='WAITING_ADMIN', paused_until=NULL, handoff=1, bot_state='HANDOFF', is_resolved=0, updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .run(conversationId);
-    io.to('admins').emit('whatsapp:conversation-updated', { conversationId, state: 'WAITING_ADMIN' });
+    emitWhatsApp('whatsapp:conversation-updated', { conversationId, state: 'WAITING_ADMIN' });
     await waha.sendMessage(chatId, text);
-    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-      .run(conversationId, `outbound-${crypto.randomUUID()}`, 'OUTBOUND', 'AI', text);
-    io.to('admins').emit('whatsapp:message-received', { conversationId, sender: 'AI' });
+    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, delivery_status, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+      .run(conversationId, `outbound-${crypto.randomUUID()}`, 'OUTBOUND', 'AI', text, 'SENT');
+    emitWhatsApp('whatsapp:message-received', { conversationId, sender: 'AI' });
   }
 
   async function sendStored(conversationId, chatId, text) {
@@ -118,17 +128,17 @@ export function createMessagePipeline({ db, waha, io, bot, stateStore, templates
     } finally {
       await waha.stopTyping(chatId).catch(() => {});
     }
-    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-      .run(conversationId, `outbound-${crypto.randomUUID()}`, 'OUTBOUND', 'AI', text);
-    io.to('admins').emit('whatsapp:message-received', { conversationId, sender: 'AI' });
+    db.prepare('INSERT INTO whatsapp_messages(conversation_id, waha_message_id, direction, sender_type, content, delivery_status, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+      .run(conversationId, `outbound-${crypto.randomUUID()}`, 'OUTBOUND', 'AI', text, 'SENT');
+    emitWhatsApp('whatsapp:message-received', { conversationId, sender: 'AI' });
   }
 
   return new IncomingPipeline({
     db,
     delayMs: env.whatsappDebounceMs,
-    processBatch: async ({ phone, chatId, raw: incomingRaw, messageIds }) => {
+    processBatch: async ({ phone, chatId, pushName, raw: incomingRaw, messageIds }) => {
       const raw = String(incomingRaw ?? '').toLowerCase();
-      const { id: conversationId, previousLastMessageAt } = upsertConversation(phone, chatId);
+      const { id: conversationId, previousLastMessageAt } = upsertConversation(phone, chatId, pushName);
       saveInbound(conversationId, messageIds[0], raw);
       const startedAt = Date.now();
       const norm = normalize(raw);
@@ -171,13 +181,13 @@ export function createMessagePipeline({ db, waha, io, bot, stateStore, templates
       }
       if (result?.handoff) {
         const { state } = db.prepare('SELECT state FROM whatsapp_conversations WHERE id = ?').get(conversationId);
-        io.to('admins').emit('whatsapp:conversation-updated', { conversationId, state });
+        emitWhatsApp('whatsapp:conversation-updated', { conversationId, state });
       }
       if (result?.reply) await sendStored(conversationId, chatId, result.reply);
     },
-    onUnsupported: async ({ phone, chatId, messageId, raw }) => {
-      const { id: conversationId } = upsertConversation(phone, chatId);
-      const content = raw || '[media]';
+    onUnsupported: async ({ phone, chatId, pushName, mediaType, messageId, raw }) => {
+      const { id: conversationId } = upsertConversation(phone, chatId, pushName);
+      const content = raw || `[${mediaType || 'media'}]`;
       saveInbound(conversationId, messageId, content);
       messageLogger.log({ conversationId, phone, raw: content, norm: normalize(raw), layer: 'fallback', result: 'handoff' });
       messageLogger.fail({ conversationId, phone, raw: content, norm: normalize(raw), reason: 'media', layer: 'fallback' });

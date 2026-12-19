@@ -1,15 +1,13 @@
 import { createRoot } from 'react-dom/client';
-import './style.css';
-// Keep the dashboard's CSS side effect between style.css and the theme imports.
-import './components/ui/corbel-sales-dashboard';
-import './components/ui/admin-theme.css';
-import './components/ui/settings-theme.css';
-import Admin from './pages/Admin.jsx';
+import '@fontsource/dm-mono/400.css';
+import '@fontsource/dm-mono/500.css';
+import './styles/whatsapp-panel.css';
+import WhatsAppPanel from './pages/WhatsAppPanel.jsx';
 
 function App() {
   return (
-    <main className="admin-main">
-      <Admin />
+    <main>
+      <WhatsAppPanel />
     </main>
   );
 }

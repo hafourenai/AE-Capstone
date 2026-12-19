@@ -33,7 +33,7 @@ export class BotHandler {
   async handle({ conversationId, phone, raw, norm: providedNorm, previousLastMessageAt }) {
     const session = this.state.get(conversationId);
     if (!session) return null;
-    if (session.handoff || session.botState === 'HANDOFF') return null;
+    if (session.state === 'ADMIN_ACTIVE' || session.state === 'WAITING_ADMIN' || session.handoff || session.botState === 'HANDOFF') return null;
 
     const lowerRaw = String(raw ?? '').toLowerCase();
     const norm = providedNorm ? normalize(providedNorm) : normalize(lowerRaw);

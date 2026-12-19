@@ -15,7 +15,7 @@ import { StateStore } from './state.js';
 import { MessageLogger } from './logger.js';
 import { registerTrackingNamespace } from './services/tracking.js';
 import { setupHTTPMiddleware } from './middleware/http.js';
-import { auth, socketAuth } from './middleware/auth.js';
+import { auth, socketAuth, panelOriginGuard, panelSocketOriginGuard } from './middleware/auth.js';
 import { createSystemRouter } from './routes/system.js';
 import { createPublicRouter } from './routes/public.js';
 import { createCatalogRouter } from './routes/catalog.js';
@@ -25,13 +25,16 @@ import { createLearningRouter } from './routes/learning.js';
 import { createRecordsRouter } from './routes/records.js';
 import { createDashboardRouter } from './routes/dashboard.js';
 import { createWhatsAppRouter } from './routes/whatsapp.js';
+import { createFsIntegrationRouter } from './routes/fsIntegration.js';
 import { createIntegrationsRouter, createMessagePipeline } from './routes/integrations.js';
 
 const db = openDatabase(env.dbPath);
 const waha = new WAHAClient(env.wahaBaseUrl, env.wahaApiKey, env.wahaSession);
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: env.origins, methods: ['GET', 'POST'] } });
+const io = new Server(server, { cors: { origin: env.origins, methods: ['GET', 'POST', 'PATCH', 'PUT'] } });
+const waPanelNs = io.of('/wa-panel');
+waPanelNs.use(panelSocketOriginGuard(env.origins));
 const trackNs = registerTrackingNamespace(io, db);
 const templates = new TemplateStore(db);
 const bridge = new OrderComplaintBridge(db, waha, io, { publicWebUrl: env.publicWebUrl, templates });
@@ -88,7 +91,10 @@ function resumeExpiredConversations() {
   const expired = db.prepare("SELECT id FROM whatsapp_conversations WHERE state != 'AI_ACTIVE' AND paused_until IS NOT NULL AND paused_until <= CURRENT_TIMESTAMP").all();
   if (!expired.length) return;
   db.prepare("UPDATE whatsapp_conversations SET state='AI_ACTIVE', paused_until=NULL, bot_state='IDLE', draft_order_json=NULL, fail_count=0, handoff=0, updated_at=CURRENT_TIMESTAMP WHERE state != 'AI_ACTIVE' AND paused_until IS NOT NULL AND paused_until <= CURRENT_TIMESTAMP").run();
-  expired.forEach(({ id }) => io.to('admins').emit('whatsapp:conversation-updated', { conversationId: id, state: 'AI_ACTIVE' }));
+  expired.forEach(({ id }) => {
+    io.to('admins').emit('whatsapp:conversation-updated', { conversationId: id, state: 'AI_ACTIVE' });
+    waPanelNs.emit('whatsapp:conversation-updated', { conversationId: id, state: 'AI_ACTIVE' });
+  });
 }
 setInterval(resumeExpiredConversations, 15_000).unref();
 
@@ -104,7 +110,7 @@ if (env.whatsappRetentionDays > 0) {
     .run(`-${env.whatsappRetentionDays} days`);
 }
 
-const messagePipeline = createMessagePipeline({ db, waha, io, bot, stateStore, templates, messageLogger, env, messageRateBuckets });
+const messagePipeline = createMessagePipeline({ db, waha, io, waPanelNs, bot, stateStore, templates, messageLogger, env, messageRateBuckets });
 
 setupHTTPMiddleware(app, env.origins);
 
@@ -114,6 +120,7 @@ api.put('/admin/settings/payment', express.json({ limit: '2mb', verify: (req, _r
 app.use('/api/v1', api);
 
 const authMiddleware = auth(env.jwtSecret);
+const panelGuard = panelOriginGuard(env.origins, env.jwtSecret);
 
 api.use(createSystemRouter({ env }));
 api.use(createPublicRouter({ db, catalog }));
@@ -125,7 +132,8 @@ api.use(createSettingsRouter({ db }));
 api.use(createLearningRouter({ db, messageLogger, env }));
 api.use(createRecordsRouter({ db, waha, io, trackNs, templates, publicWebUrl: env.publicWebUrl }));
 api.use(createDashboardRouter({ db }));
-api.use(createWhatsAppRouter({ db, waha, io, env }));
+api.use(createWhatsAppRouter({ db, waha, io, waPanelNs, env, panelGuard }));
+api.use(createFsIntegrationRouter({ db, waha, io, waPanelNs, env }));
 
 api.use((req, res, next) => { res.locals.db = db; next(); });
 api.use(createIntegrationsRouter({ waha, env, messagePipeline, llm, llmHealthCheckedAt, lastWebhookAt, refreshLLMHealth }));

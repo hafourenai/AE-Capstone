@@ -17,8 +17,14 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
   await new Promise(resolve => reservation.close(resolve));
   const secret = 'routing-test-webhook-secret';
   // Local WAHA stand-in: these tests must never send real WhatsApp messages.
+  let failWahaSend = false;
   const waha = http.createServer((_req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    if (failWahaSend) {
+      res.statusCode = 502;
+      res.end(JSON.stringify({ error: 'WAHA_DOWN' }));
+      return;
+    }
     res.end(JSON.stringify({ ok: true }));
   });
   await new Promise(resolve => waha.listen(0, '127.0.0.1', resolve));
@@ -30,6 +36,9 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
       CUSTOMER_MODULE_DB_PATH: path.join(directory, 'test.sqlite'),
       JWT_SECRET: 'routing-test-jwt-secret',
       ADMIN_PASSWORD: 'routing-test-password',
+      FS_INTEGRATION_ID: 'routing-fs-id',
+      FS_INTEGRATION_KEY: 'routing-fs-key',
+      CORS_ORIGINS: 'https://sambal-joelid.vercel.app,http://localhost:5173',
       WAHA_API_KEY: 'routing-test-key', WAHA_WEBHOOK_SECRET: secret,
       WAHA_SESSION_NAME: 'routing-test-session', WAHA_BASE_URL: `http://127.0.0.1:${waha.address().port}`,
       WHATSAPP_DEBOUNCE_MS: '0', WHATSAPP_REPLY_DELAY_MIN_MS: '0', WHATSAPP_REPLY_DELAY_MAX_MS: '0',
@@ -200,6 +209,103 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
       }
     } finally {
       socket.close();
+    }
+  });
+
+  await t.test('passwordless /panel/whatsapp allows whitelisted origins and rejects disallowed origins', async () => {
+    const blocked = await fetch(`${base}/panel/whatsapp/conversations`, {
+      headers: { Origin: 'https://evil.example.com' },
+    });
+    assert.equal(blocked.status, 403);
+
+    const allowed = await fetch(`${base}/panel/whatsapp/conversations`, {
+      headers: { Origin: 'https://sambal-joelid.vercel.app' },
+    });
+    assert.equal(allowed.status, 200);
+    const list = await allowed.json();
+    assert.ok(Array.isArray(list.data));
+    assert.ok(list.data.length >= 1);
+    const convId = list.data[0].id;
+    assert.equal(list.data[0].phone, undefined);
+    assert.equal(list.data[0].phone_masked_label, 'Nomor disamarkan');
+
+    const templatesRes = await fetch(`${base}/panel/whatsapp/templates`, {
+      headers: { Origin: 'https://sambal-joelid.vercel.app' },
+    });
+    assert.equal(templatesRes.status, 200);
+    assert.ok((await templatesRes.json()).data.length >= 3);
+
+    const noteRes = await fetch(`${base}/panel/whatsapp/conversations/${convId}/notes`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://sambal-joelid.vercel.app' },
+      body: JSON.stringify({ internalNotes: 'Pelanggan VIP' }),
+    });
+    assert.equal(noteRes.status, 200);
+
+    const resolveRes = await fetch(`${base}/panel/whatsapp/conversations/${convId}/resolve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://sambal-joelid.vercel.app' },
+      body: JSON.stringify({ resolved: true }),
+    });
+    assert.equal(resolveRes.status, 200);
+
+    const detail = await (await fetch(`${base}/panel/whatsapp/conversations/${convId}`, {
+      headers: { Origin: 'https://sambal-joelid.vercel.app' },
+    })).json();
+    assert.equal(detail.internal_notes, 'Pelanggan VIP');
+    assert.equal(detail.is_resolved, true);
+  });
+
+  await t.test('FS integration endpoint requires valid ID and Key headers', async () => {
+    const unauthorized = await post('/integrations/fs/messages', JSON.stringify({
+      customerPhone: '628199999999',
+      message: 'Tes unauthorized',
+    }));
+    assert.equal(unauthorized.status, 401);
+
+    const authorized = await post('/integrations/fs/messages', JSON.stringify({
+      customerPhone: '628199999999',
+      customerName: 'Budi FS',
+      message: 'Halo Kak Budi, pesanan dari web diterima!',
+      internalNote: 'Order web #FS-001',
+    }), {
+      'X-Integration-Id': 'routing-fs-id',
+      'X-Integration-Key': 'routing-fs-key',
+    });
+    assert.equal(authorized.status, 201);
+    const body = await authorized.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.deliveryStatus, 'SENT');
+    assert.ok(body.conversationId);
+
+    const detail = await (await fetch(`${base}/panel/whatsapp/conversations/${body.conversationId}`, {
+      headers: { Origin: 'https://sambal-joelid.vercel.app' },
+    })).json();
+    assert.equal(detail.customer_name, 'Budi FS');
+    assert.equal(detail.internal_notes, 'Order web #FS-001');
+    assert.equal(detail.messages.at(-1).content, 'Halo Kak Budi, pesanan dari web diterima!');
+  });
+
+  await t.test('panel reply persists FAILED status when WAHA is unreachable', async () => {
+    failWahaSend = true;
+    try {
+      const list = await (await fetch(`${base}/panel/whatsapp/conversations`, {
+        headers: { Origin: 'https://sambal-joelid.vercel.app' },
+      })).json();
+      const convId = list.data[0].id;
+      const sendRes = await fetch(`${base}/panel/whatsapp/conversations/${convId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://sambal-joelid.vercel.app' },
+        body: JSON.stringify({ content: 'Tes balasan saat WAHA mati' }),
+      });
+      assert.equal(sendRes.status, 200);
+      const result = await sendRes.json();
+      assert.equal(result.ok, false);
+      assert.equal(result.deliveryStatus, 'FAILED');
+      assert.equal(result.message.delivery_status, 'FAILED');
+      assert.equal(result.message.content, 'Tes balasan saat WAHA mati');
+    } finally {
+      failWahaSend = false;
     }
   });
 });

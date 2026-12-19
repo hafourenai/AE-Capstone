@@ -2,17 +2,16 @@ import { useEffect } from 'react';
 import { io } from 'socket.io-client';
 import { API } from '../api/client.js';
 
-export function useWhatsAppRealtime(conversationId, token, reload) {
+export function useWhatsAppRealtime(onUpdate) {
   useEffect(() => {
-    reload();
-    const socket = io(API.replace('/api/v1', ''), { auth: { token } });
-    socket.on('connect', reload);
-    socket.on('whatsapp:message-received', event => {
-      if (Number(event.conversationId) === Number(conversationId)) reload();
+    const baseUrl = API.replace(/\/api\/v1\/?$/, '');
+    const socket = io(`${baseUrl}/wa-panel`, {
+      transports: ['websocket', 'polling'],
     });
-    socket.on('whatsapp:conversation-updated', event => {
-      if (Number(event.conversationId) === Number(conversationId)) reload();
-    });
+    const notify = (payload) => onUpdate?.(payload);
+    socket.on('connect', () => onUpdate?.({ type: 'connect' }));
+    socket.on('whatsapp:message-received', notify);
+    socket.on('whatsapp:conversation-updated', notify);
     return () => socket.disconnect();
-  }, [conversationId, token, reload]);
+  }, [onUpdate]);
 }

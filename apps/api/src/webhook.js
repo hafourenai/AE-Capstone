@@ -53,8 +53,24 @@ export function extractIncomingMessage(event, sessionName) {
   if (!messageId) return null;
 
   const senderAlt = payload._data?.Info?.SenderAlt;
+  const mimetype = String(payload.media?.mimetype || payload.mimetype || '').toLowerCase();
+  let mediaType = null;
+  if (hasMedia) {
+    if (type === 'image' || mimetype.startsWith('image/')) mediaType = 'image';
+    else if (type === 'document' || mimetype.startsWith('application/')) mediaType = 'document';
+    else if (type === 'audio' || type === 'ptt' || mimetype.startsWith('audio/')) mediaType = 'audio';
+    else if (type === 'video' || mimetype.startsWith('video/')) mediaType = 'video';
+    else if (type === 'sticker') mediaType = 'sticker';
+    else if (type === 'location') mediaType = 'location';
+    else mediaType = 'media';
+  }
+  const pushName = String(
+    payload._data?.notifyName || payload._data?.Info?.PushName || payload.notifyName || ''
+  ).trim();
   return {
     kind: hasMedia ? 'media' : 'text',
+    mediaType,
+    pushName,
     messageId,
     chatId,
     phone: normalizePhoneNumber(senderAlt || payload.from),
@@ -100,6 +116,8 @@ export class MessageAggregator {
     const batch = {
       phone: items[0].phone,
       chatId: items[0].chatId,
+      pushName: items.find((item) => item.pushName)?.pushName || '',
+      mediaType: items.find((item) => item.mediaType)?.mediaType || null,
       raw: items.map((item) => String(item.raw ?? '').toLowerCase()).filter(Boolean).join(' ').trim(),
       messageIds: items.map((item) => item.messageId),
       kind: items.some((item) => item.kind === 'media') ? 'media' : 'text',

@@ -77,16 +77,17 @@ export class StateStore {
 
   get(conversationId) {
     const row = this.db.prepare(
-      'SELECT id, bot_state, draft_order_json, fail_count, handoff, updated_at FROM whatsapp_conversations WHERE id = ?',
+      'SELECT id, state, bot_state, draft_order_json, fail_count, handoff, updated_at FROM whatsapp_conversations WHERE id = ?',
     ).get(conversationId);
     if (!row) return null;
 
+    const legacyState = row.state || 'AI_ACTIVE';
     let botState = BOT_STATES.includes(row.bot_state) ? row.bot_state : 'IDLE';
     let draft = safeParse(row.draft_order_json);
     let failCount = Number(row.fail_count) || 0;
     let handoff = Boolean(row.handoff);
 
-    if (botState !== 'IDLE' && isStale(row.updated_at)) {
+    if (botState !== 'IDLE' && legacyState === 'AI_ACTIVE' && !handoff && isStale(row.updated_at)) {
       botState = 'IDLE';
       draft = emptyDraft();
       failCount = 0;
@@ -94,7 +95,7 @@ export class StateStore {
       this.save(conversationId, { botState, draft, failCount, handoff });
     }
 
-    return { conversationId, botState, draft, failCount, handoff, updatedAt: row.updated_at };
+    return { conversationId, state: legacyState, botState, draft, failCount, handoff, updatedAt: row.updated_at };
   }
 
   save(conversationId, { botState = 'IDLE', draft = emptyDraft(), failCount = 0, handoff = false } = {}) {

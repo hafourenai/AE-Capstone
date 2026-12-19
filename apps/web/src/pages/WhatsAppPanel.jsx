@@ -1,0 +1,706 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpDown,
+  MessageSquare,
+  Search,
+  Send,
+  WifiOff,
+} from 'lucide-react';
+import { request } from '../api/client.js';
+import { useWhatsAppRealtime } from '../hooks/useWhatsAppRealtime.js';
+
+const DEFAULT_TEMPLATES = [
+  {
+    id: 'greeting',
+    label: 'Halo Kak, terima kasih sudah menghu...',
+    content: 'Halo Kak, terima kasih sudah menghubungi Sambal Joelid! 🌶️ Ada yang bisa kami bantu hari ini?',
+  },
+  {
+    id: 'delivery_web',
+    label: 'Untuk pesan antar, Kakak bisa pesan l...',
+    content: 'Untuk pesan antar, Kakak bisa pesan langsung melalui website kami di https://sambal-joelid.vercel.app ya Kak 😊',
+  },
+  {
+    id: 'apology_complaint',
+    label: 'Mohon maaf atas ketidaknyamananny...',
+    content: 'Mohon maaf atas ketidaknyamanannya ya, Kak 🙏 Keluhan Kakak sudah kami catat dan sedang kami tindak lanjuti.',
+  },
+  {
+    id: 'thank_you',
+    label: 'Terima kasih sudah memesan di Sambal...',
+    content: 'Terima kasih sudah memesan di Sambal Joelid, Kak! Semoga suka dengan hidangannya dan ditunggu pesanan berikutnya ya 🌶️😊',
+  },
+];
+
+const WAHA_OFFLINE_MESSAGE =
+  'Server WAHA tidak bisa dihubungi. Cek apakah WAHA menyala dan WAHA_BASE_URL benar. Pesan baru tidak masuk dan balasan tidak terkirim sampai ini beres.';
+
+function parseSqliteDate(value) {
+  if (!value) return null;
+  const raw = String(value);
+  const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function formatListTime(value) {
+  const date = parseSqliteDate(value);
+  if (!date) return '';
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) {
+    return date
+      .toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false })
+      .replace(':', '.');
+  }
+  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+}
+
+function formatBubbleTime(value) {
+  const date = parseSqliteDate(value);
+  if (!date) return '';
+  return date
+    .toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false })
+    .replace(':', '.');
+}
+
+function formatDateDivider(value) {
+  const date = parseSqliteDate(value);
+  if (!date) return '';
+  return date.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function dayKey(value) {
+  const date = parseSqliteDate(value);
+  if (!date) return 'unknown';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function getInitial(name) {
+  const cleaned = String(name || '').trim();
+  if (!cleaned) return 'P';
+  return cleaned[0].toUpperCase();
+}
+
+function getStatusMeta(conv) {
+  if (!conv) return { key: 'NEEDS_REPLY', label: 'Perlu dibalas', className: 'needs-reply' };
+  if (conv.is_resolved || conv.ui_status === 'RESOLVED') {
+    return { key: 'RESOLVED', label: 'Selesai', className: 'resolved' };
+  }
+  if (conv.ui_status === 'AI_ACTIVE' || (conv.state === 'AI_ACTIVE' && conv.last_message_sender !== 'CUSTOMER')) {
+    return { key: 'AI_ACTIVE', label: 'AI aktif', className: 'ai-active' };
+  }
+  return { key: 'NEEDS_REPLY', label: 'Perlu dibalas', className: 'needs-reply' };
+}
+
+function formatPreview(conv) {
+  const text = String(conv?.last_message_content || '').trim();
+  if (!text) return 'Belum ada pesan';
+  if (conv.last_message_sender === 'ADMIN') return `Kamu: ${text}`;
+  if (conv.last_message_sender === 'AI') return `AI: ${text}`;
+  return text;
+}
+
+export default function WhatsAppPanel() {
+  const [conversations, setConversations] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [activeConv, setActiveConv] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [templates, setTemplates] = useState(DEFAULT_TEMPLATES);
+  const [health, setHealth] = useState({ connected: false, checked: false, message: WAHA_OFFLINE_MESSAGE });
+
+  const [search, setSearch] = useState('');
+  const [filterTab, setFilterTab] = useState('ALL'); // ALL | NEEDS_REPLY | RESOLVED
+  const [sortDesc, setSortDesc] = useState(true);
+
+  const [replyDraft, setReplyDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [notesDraft, setNotesDraft] = useState('');
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [notesSaved, setNotesSaved] = useState(false);
+  const [updatingState, setUpdatingState] = useState(false);
+  const [updatingResolve, setUpdatingResolve] = useState(false);
+  const [mobileView, setMobileView] = useState('list'); // list | chat | info
+  const [panelError, setPanelError] = useState('');
+
+  const bottomRef = useRef(null);
+  const textareaRef = useRef(null);
+  const selectedIdRef = useRef(null);
+  const activeNotesIdRef = useRef(null);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  const loadHealth = useCallback(() => {
+    request('/panel/whatsapp/health')
+      .then((res) => {
+        setHealth({
+          connected: Boolean(res?.connected),
+          checked: true,
+          message: res?.message || WAHA_OFFLINE_MESSAGE,
+        });
+      })
+      .catch(() => {
+        setHealth({
+          connected: false,
+          checked: true,
+          message: WAHA_OFFLINE_MESSAGE,
+        });
+      });
+  }, []);
+
+  const loadTemplates = useCallback(() => {
+    request('/panel/whatsapp/templates')
+      .then((res) => {
+        if (Array.isArray(res?.data) && res.data.length > 0) setTemplates(res.data);
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadConversations = useCallback(() => {
+    request('/panel/whatsapp/conversations')
+      .then((res) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setConversations(list);
+        setPanelError('');
+      })
+      .catch((err) => {
+        setPanelError(err?.message || 'Gagal memuat daftar percakapan.');
+      });
+  }, []);
+
+  const loadConversationDetail = useCallback((id, { syncNotes = false } = {}) => {
+    if (!id) return;
+    request(`/panel/whatsapp/conversations/${id}`)
+      .then((conv) => {
+        if (Number(selectedIdRef.current) !== Number(id)) return;
+        setActiveConv(conv);
+        setMessages(Array.isArray(conv.messages) ? conv.messages : []);
+        if (syncNotes || activeNotesIdRef.current !== conv.id) {
+          setNotesDraft(conv.internal_notes || '');
+          activeNotesIdRef.current = conv.id;
+          setNotesSaved(false);
+        }
+      })
+      .catch((err) => {
+        setPanelError(err?.message || 'Gagal memuat detail percakapan.');
+      });
+  }, []);
+
+  useEffect(() => {
+    loadHealth();
+    loadTemplates();
+    loadConversations();
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      loadHealth();
+      loadConversations();
+      if (selectedIdRef.current) loadConversationDetail(selectedIdRef.current);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [loadHealth, loadTemplates, loadConversations, loadConversationDetail]);
+
+  const handleRealtime = useCallback((payload) => {
+    loadConversations();
+    if (!payload?.conversationId || Number(payload.conversationId) === Number(selectedIdRef.current)) {
+      if (selectedIdRef.current) loadConversationDetail(selectedIdRef.current);
+    }
+  }, [loadConversations, loadConversationDetail]);
+
+  useWhatsAppRealtime(handleRealtime);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, selectedId]);
+
+  const selectConversation = (conv) => {
+    setSelectedId(conv.id);
+    setActiveConv(conv);
+    setMessages([]);
+    setNotesDraft(conv.internal_notes || '');
+    activeNotesIdRef.current = conv.id;
+    setNotesSaved(false);
+    setMobileView('chat');
+    loadConversationDetail(conv.id, { syncNotes: true });
+  };
+
+  const counts = useMemo(() => {
+    let needsReply = 0;
+    let resolved = 0;
+    for (const c of conversations) {
+      const meta = getStatusMeta(c);
+      if (meta.key === 'RESOLVED') resolved += 1;
+      else if (meta.key === 'NEEDS_REPLY') needsReply += 1;
+    }
+    return { all: conversations.length, needsReply, resolved };
+  }, [conversations]);
+
+  const filteredConversations = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = conversations.filter((c) => {
+      const meta = getStatusMeta(c);
+      if (filterTab === 'NEEDS_REPLY' && meta.key !== 'NEEDS_REPLY') return false;
+      if (filterTab === 'RESOLVED' && meta.key !== 'RESOLVED') return false;
+      if (!q) return true;
+      const haystack = `${c.display_name || ''} ${c.customer_name || ''} ${c.masked_phone || ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+    list.sort((a, b) => {
+      const ta = parseSqliteDate(a.last_activity_at || a.last_message_at || a.created_at)?.getTime() || 0;
+      const tb = parseSqliteDate(b.last_activity_at || b.last_message_at || b.created_at)?.getTime() || 0;
+      return sortDesc ? tb - ta || b.id - a.id : ta - tb || a.id - b.id;
+    });
+    return list;
+  }, [conversations, filterTab, search, sortDesc]);
+
+  const groupedMessages = useMemo(() => {
+    const groups = [];
+    for (const msg of messages) {
+      const key = dayKey(msg.created_at);
+      const last = groups.at(-1);
+      if (!last || last.key !== key) {
+        groups.push({ key, label: formatDateDivider(msg.created_at), items: [msg] });
+      } else {
+        last.items.push(msg);
+      }
+    }
+    return groups;
+  }, [messages]);
+
+  const sendReply = async (event) => {
+    event?.preventDefault();
+    if (!selectedId || !replyDraft.trim() || sending) return;
+    const text = replyDraft.trim();
+    setSending(true);
+    setPanelError('');
+    try {
+      const res = await request(`/panel/whatsapp/conversations/${selectedId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ content: text }),
+      });
+      setReplyDraft('');
+      if (res?.message) {
+        setMessages((prev) => [...prev, res.message]);
+      } else {
+        loadConversationDetail(selectedId);
+      }
+      setActiveConv((prev) => (prev ? { ...prev, state: 'ADMIN_ACTIVE', is_resolved: false } : prev));
+      loadConversations();
+    } catch (err) {
+      setPanelError(err?.message || 'Gagal mengirim pesan.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      sendReply();
+    }
+  };
+
+  const applyTemplate = (content) => {
+    setReplyDraft(content);
+    textareaRef.current?.focus();
+  };
+
+  const changeMode = async (event) => {
+    if (!selectedId || updatingState) return;
+    const nextState = event.target.value;
+    const prevState = activeConv?.state;
+    setUpdatingState(true);
+    setActiveConv((prev) => (prev ? { ...prev, state: nextState } : prev));
+    try {
+      await request(`/panel/whatsapp/conversations/${selectedId}/state`, {
+        method: 'PATCH',
+        body: JSON.stringify({ state: nextState }),
+      });
+      loadConversations();
+      loadConversationDetail(selectedId);
+    } catch (err) {
+      setActiveConv((prev) => (prev ? { ...prev, state: prevState } : prev));
+      setPanelError(err?.message || 'Gagal mengubah mode percakapan.');
+    } finally {
+      setUpdatingState(false);
+    }
+  };
+
+  const toggleResolve = async () => {
+    if (!selectedId || !activeConv || updatingResolve) return;
+    const nextResolved = !activeConv.is_resolved;
+    setUpdatingResolve(true);
+    try {
+      await request(`/panel/whatsapp/conversations/${selectedId}/resolve`, {
+        method: 'PATCH',
+        body: JSON.stringify({ resolved: nextResolved }),
+      });
+      setActiveConv((prev) => (prev ? { ...prev, is_resolved: nextResolved, ...(nextResolved ? { state: 'AI_ACTIVE' } : {}) } : prev));
+      loadConversations();
+      loadConversationDetail(selectedId);
+    } catch (err) {
+      setPanelError(err?.message || 'Gagal memperbarui status percakapan.');
+    } finally {
+      setUpdatingResolve(false);
+    }
+  };
+
+  const saveNotes = async () => {
+    if (!selectedId || savingNotes) return;
+    setSavingNotes(true);
+    setNotesSaved(false);
+    try {
+      await request(`/panel/whatsapp/conversations/${selectedId}/notes`, {
+        method: 'PATCH',
+        body: JSON.stringify({ internalNotes: notesDraft }),
+      });
+      setActiveConv((prev) => (prev ? { ...prev, internal_notes: notesDraft } : prev));
+      setNotesSaved(true);
+      loadConversations();
+    } catch (err) {
+      setPanelError(err?.message || 'Gagal menyimpan catatan internal.');
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const activeStatus = getStatusMeta(activeConv);
+  const notesChanged = activeConv ? notesDraft !== (activeConv.internal_notes || '') : false;
+  const isAdminMode = activeConv?.state === 'ADMIN_ACTIVE' || activeConv?.state === 'WAITING_ADMIN';
+
+  return (
+    <div className="wa-page">
+      <header className="wa-hero">
+        <div className="wa-hero-copy">
+          <h1>WhatsApp</h1>
+          <p>Baca dan balas pesan pelanggan dari sini. Pesan baru muncul sendiri tiap beberapa detik.</p>
+        </div>
+        <span className={`wa-conn-pill ${health.connected ? 'online' : 'offline'}`}>
+          {health.connected ? 'Terhubung' : 'Terputus'}
+        </span>
+      </header>
+
+      {health.checked && !health.connected && (
+        <div className="wa-alert-banner" role="alert">
+          <WifiOff size={18} aria-hidden="true" />
+          <span>{health.message || WAHA_OFFLINE_MESSAGE}</span>
+        </div>
+      )}
+
+      {panelError && (
+        <div className="wa-alert-banner" role="alert">
+          <span>{panelError}</span>
+        </div>
+      )}
+
+      <section
+        className={`wa-board ${activeConv ? 'has-selection' : 'empty-selection'} mobile-${mobileView}`}
+        aria-label="Workspace WhatsApp"
+      >
+        {/* Left pane: Conversations list */}
+        <aside className="wa-list-pane">
+          <div className="wa-search-wrap">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nama atau nomor"
+              aria-label="Cari nama atau nomor"
+            />
+          </div>
+
+          <div className="wa-tabs-row">
+            <div className="wa-tabs" role="tablist" aria-label="Filter percakapan">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filterTab === 'ALL'}
+                className={filterTab === 'ALL' ? 'active' : ''}
+                onClick={() => setFilterTab('ALL')}
+              >
+                Semua <span>{counts.all}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filterTab === 'NEEDS_REPLY'}
+                className={filterTab === 'NEEDS_REPLY' ? 'active' : ''}
+                onClick={() => setFilterTab('NEEDS_REPLY')}
+              >
+                Perlu dibalas <span>{counts.needsReply}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filterTab === 'RESOLVED'}
+                className={filterTab === 'RESOLVED' ? 'active' : ''}
+                onClick={() => setFilterTab('RESOLVED')}
+              >
+                Selesai <span>{counts.resolved}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              className="wa-sort-btn"
+              onClick={() => setSortDesc((prev) => !prev)}
+              title={sortDesc ? 'Urutan: Terbaru dulu' : 'Urutan: Terlama dulu'}
+              aria-label={sortDesc ? 'Urutkan terlama dulu' : 'Urutkan terbaru dulu'}
+            >
+              <ArrowUpDown size={15} />
+            </button>
+          </div>
+
+          <div className="wa-conversation-list">
+            {filteredConversations.map((conv) => {
+              const status = getStatusMeta(conv);
+              const isSelected = Number(selectedId) === Number(conv.id);
+              return (
+                <button
+                  key={conv.id}
+                  type="button"
+                  className={`wa-conv-item ${isSelected ? 'selected' : ''}`}
+                  onClick={() => selectConversation(conv)}
+                >
+                  <div className="wa-avatar" aria-hidden="true">
+                    {getInitial(conv.display_name || conv.customer_name)}
+                  </div>
+                  <div className="wa-conv-main">
+                    <div className="wa-conv-top">
+                      <strong>{conv.display_name || conv.customer_name || 'Pelanggan'}</strong>
+                      <time>{formatListTime(conv.last_activity_at || conv.last_message_at || conv.created_at)}</time>
+                    </div>
+                    <div className="wa-conv-bottom">
+                      <span className="wa-conv-preview">{formatPreview(conv)}</span>
+                      <em className={`wa-inline-status ${status.className}`}>{status.label}</em>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+
+            {filteredConversations.length === 0 && (
+              <div className="wa-list-empty">
+                <p>{conversations.length === 0 ? 'Belum ada percakapan masuk.' : 'Tidak ada percakapan yang cocok.'}</p>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Center pane: Empty state or Active chat */}
+        {!activeConv ? (
+          <div className="wa-empty-pane">
+            <div className="wa-empty-icon" aria-hidden="true">
+              <MessageSquare size={22} />
+            </div>
+            <h2>Pilih percakapan</h2>
+            <p>Pilih chat di sebelah kiri untuk membaca dan membalas.</p>
+          </div>
+        ) : (
+          <>
+            <div className="wa-chat-pane">
+              <header className="wa-chat-header">
+                <div className="wa-chat-title-group">
+                  <button
+                    type="button"
+                    className="wa-mobile-back"
+                    onClick={() => setMobileView('list')}
+                    aria-label="Kembali ke daftar percakapan"
+                  >
+                    <ArrowLeft size={18} />
+                  </button>
+                  <div>
+                    <h2>{activeConv.display_name || activeConv.customer_name || 'Pelanggan'}</h2>
+                    <span>{activeConv.phone_masked_label || 'Nomor disamarkan'}</span>
+                  </div>
+                </div>
+                <div className="wa-chat-header-actions">
+                  <button
+                    type="button"
+                    className="wa-mobile-info-btn"
+                    onClick={() => setMobileView('info')}
+                  >
+                    Info
+                  </button>
+                  <button
+                    type="button"
+                    className="wa-resolve-btn"
+                    disabled={updatingResolve}
+                    onClick={toggleResolve}
+                  >
+                    {activeConv.is_resolved ? 'Buka kembali' : 'Tandai selesai'}
+                  </button>
+                </div>
+              </header>
+
+              <div className="wa-messages-area">
+                {groupedMessages.length === 0 && (
+                  <div className="wa-thread-empty">Belum ada pesan dalam percakapan ini.</div>
+                )}
+
+                {groupedMessages.map((group) => (
+                  <div key={group.key} className="wa-day-group">
+                    <div className="wa-date-divider">
+                      <span>{group.label}</span>
+                    </div>
+                    {group.items.map((msg) => {
+                      const isOutgoing = msg.direction === 'OUTBOUND' || msg.sender_type !== 'CUSTOMER';
+                      const isFailed = msg.delivery_status === 'FAILED';
+                      return (
+                        <div
+                          key={msg.id || msg.waha_message_id}
+                          className={`wa-msg-row ${isOutgoing ? 'outgoing' : 'incoming'}`}
+                        >
+                          <div className={`wa-bubble ${isOutgoing ? 'outgoing' : 'incoming'} ${isFailed ? 'failed' : ''}`}>
+                            <div className="wa-bubble-body">
+                              <p>{msg.content}</p>
+                              <div className="wa-bubble-meta">
+                                <time>{formatBubbleTime(msg.created_at)}</time>
+                                {isFailed && <strong className="wa-failed-tag">Gagal terkirim</strong>}
+                              </div>
+                            </div>
+                            {isFailed && (
+                              <div className="wa-failed-reason">
+                                {msg.error_message || WAHA_OFFLINE_MESSAGE}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+                <div ref={bottomRef} />
+              </div>
+
+              <div className="wa-templates-bar" aria-label="Template balasan cepat">
+                {templates.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    className="wa-template-chip"
+                    onClick={() => applyTemplate(tpl.content)}
+                    title={tpl.content}
+                  >
+                    {tpl.label || tpl.content}
+                  </button>
+                ))}
+              </div>
+
+              <form className="wa-compose-form" onSubmit={sendReply}>
+                <textarea
+                  ref={textareaRef}
+                  value={replyDraft}
+                  onChange={(e) => setReplyDraft(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Tulis balasan..."
+                  maxLength={2000}
+                  disabled={sending}
+                  rows={2}
+                />
+                <button
+                  type="submit"
+                  className="wa-send-btn"
+                  disabled={sending || !replyDraft.trim()}
+                >
+                  <Send size={16} />
+                  <span>{sending ? 'Mengirim...' : 'Kirim'}</span>
+                </button>
+              </form>
+            </div>
+
+            {/* Right pane: Details & Internal Notes */}
+            <aside className="wa-info-pane">
+              <div className="wa-info-mobile-bar">
+                <button
+                  type="button"
+                  className="wa-mobile-back"
+                  onClick={() => setMobileView('chat')}
+                  aria-label="Kembali ke percakapan"
+                >
+                  <ArrowLeft size={18} />
+                </button>
+                <span>Info percakapan</span>
+              </div>
+
+              <div className="wa-info-header">
+                <h3>{activeConv.display_name || activeConv.customer_name || 'Pelanggan'}</h3>
+                <span>{activeConv.phone_masked_label || 'Nomor disamarkan'}</span>
+              </div>
+
+              <dl className="wa-info-stats">
+                <div>
+                  <dt>Status</dt>
+                  <dd>
+                    <span className={`wa-status-pill ${activeStatus.className}`}>
+                      {activeStatus.label}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Batas balas</dt>
+                  <dd><strong>Tanpa batas</strong></dd>
+                </div>
+              </dl>
+
+              <hr className="wa-info-divider" />
+
+              <div className="wa-info-block">
+                <label htmlFor="wa-mode-select">Mode percakapan</label>
+                <select
+                  id="wa-mode-select"
+                  value={isAdminMode ? 'ADMIN_ACTIVE' : 'AI_ACTIVE'}
+                  onChange={changeMode}
+                  disabled={updatingState}
+                >
+                  <option value="ADMIN_ACTIVE">Admin aktif</option>
+                  <option value="AI_ACTIVE">AI aktif</option>
+                </select>
+                <p className="wa-info-hint">
+                  {isAdminMode
+                    ? 'AI diam selama admin menangani chat ini.'
+                    : 'AI membalas pesan pelanggan secara otomatis.'}
+                </p>
+              </div>
+
+              <hr className="wa-info-divider" />
+
+              <div className="wa-info-block">
+                <label htmlFor="wa-internal-notes">Catatan internal</label>
+                <textarea
+                  id="wa-internal-notes"
+                  value={notesDraft}
+                  onChange={(e) => {
+                    setNotesDraft(e.target.value);
+                    setNotesSaved(false);
+                  }}
+                  rows={5}
+                  maxLength={2000}
+                />
+                <p className="wa-info-hint">Hanya terlihat oleh admin.</p>
+                <button
+                  type="button"
+                  className="wa-save-notes-btn"
+                  disabled={!notesChanged || savingNotes}
+                  onClick={saveNotes}
+                >
+                  {savingNotes ? 'Menyimpan...' : notesSaved ? 'Catatan tersimpan' : 'Simpan catatan'}
+                </button>
+              </div>
+            </aside>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
