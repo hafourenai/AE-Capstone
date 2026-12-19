@@ -3,13 +3,11 @@
   "buildCommand": "npm --workspace @sambal-joelid/web run build",
   "outputDirectory": "apps/web/dist",
   "rewrites": [
-    { "source": "/admin", "destination": "/index.html" },
-    { "source": "/lacak(.*)", "destination": "/index.html" }
+    { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [
     { "source": "/", "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }] },
     { "source": "/admin", "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }] },
-    { "source": "/lacak(.*)", "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }] },
     { "source": "/index.html", "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }] }
   ]
 }

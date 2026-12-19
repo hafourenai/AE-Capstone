@@ -29,7 +29,7 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
       NODE_ENV: 'test', PORT: String(port),
       CUSTOMER_MODULE_DB_PATH: path.join(directory, 'test.sqlite'),
       JWT_SECRET: 'routing-test-jwt-secret',
-      ADMIN_EMAIL: 'routing@example.test', ADMIN_PASSWORD: 'routing-test-password',
+      ADMIN_PASSWORD: 'routing-test-password',
       WAHA_API_KEY: 'routing-test-key', WAHA_WEBHOOK_SECRET: secret,
       WAHA_SESSION_NAME: 'routing-test-session', WAHA_BASE_URL: `http://127.0.0.1:${waha.address().port}`,
       WHATSAPP_DEBOUNCE_MS: '0', WHATSAPP_REPLY_DELAY_MIN_MS: '0', WHATSAPP_REPLY_DELAY_MAX_MS: '0',
@@ -90,7 +90,11 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
   });
   let token;
   await t.test('authenticated admin can access records', async () => {
-    const login = await post('/auth/login', JSON.stringify({ email: 'routing@example.test', password: 'routing-test-password' }));
+    const wrongLogin = await post('/auth/login', JSON.stringify({ password: 'wrong-password' }));
+    assert.equal(wrongLogin.status, 401);
+    assert.equal((await wrongLogin.json()).error, 'INVALID_CREDENTIALS');
+    const login = await post('/auth/login', JSON.stringify({ password: 'routing-test-password' }));
+    assert.equal(login.status, 200);
     ({ token } = await login.json());
     assert.ok(token);
     const response = await fetch(`${base}/admin/orders`, { headers: { Authorization: `Bearer ${token}` } });

@@ -50,7 +50,7 @@ export default function Admin() {
     try {
       const { token: nextToken } = await request('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+        body: JSON.stringify({ password: form.get('password') }),
       });
       if (attempt !== loginAttempt.current) return;
       localStorage.setItem('token', nextToken);
@@ -67,12 +67,11 @@ export default function Admin() {
     <section className="login">
       <img className="login-brand-art" src="/logo_main.png" alt="Logo Sambal Joelid" />
       <p className="eyebrow">RUANG OPERASIONAL</p>
-      <h2>Masuk sebagai Admin</h2>
+      <h2>Akses Panel Admin</h2>
       {error && <p className="error" role="alert">{error}</p>}
       <form onSubmit={login}>
-        <label>Email<input name="email" type="email" required autoComplete="email" /></label>
-        <label>Kata sandi<input name="password" type="password" required autoComplete="current-password" /></label>
-        <button disabled={loggingIn}>{loggingIn ? 'Memproses…' : 'Masuk →'}</button>
+        <label>Kata sandi<input name="password" type="password" required autoComplete="current-password" autoFocus /></label>
+        <button disabled={loggingIn}>{loggingIn ? 'Memproses…' : 'Buka Panel →'}</button>
       </form>
     </section>
     </div>

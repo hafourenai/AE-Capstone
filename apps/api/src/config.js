@@ -7,7 +7,6 @@ export const env = {
   port: Number(process.env.PORT || 3001),
   dbPath: process.env.CUSTOMER_MODULE_DB_PATH || './data/customer-module.sqlite',
   jwtSecret: process.env.JWT_SECRET || 'development-only-change-me',
-  email: process.env.ADMIN_EMAIL || 'admin@sambaljoelid.local',
   password: process.env.ADMIN_PASSWORD || 'change-this-before-production',
   origins: corsOrigins,
   publicWebUrl: (process.env.PUBLIC_WEB_URL || defaultPublicWebUrl).trim().replace(/\/+$/, ''),

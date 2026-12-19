@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, BrainCircuit, Check, Copy, ExternalLink, Headphones, LayoutDashboard, LogOut, MessageCircle, Moon, Monitor, RotateCcw, Settings, ShoppingCart, Sun, Wifi } from 'lucide-react';
+import { ArrowUpDown, BrainCircuit, Headphones, LayoutDashboard, LogOut, MessageCircle, Moon, Monitor, RotateCcw, Settings, ShoppingCart, Sun, Wifi } from 'lucide-react';
 import { request } from '../api/client.js';
 import { currency, formatDateTime } from '../utils/format.js';
 import { ORDER_TRANSITIONS, COMPLAINT_TRANSITIONS, ORDER_ACTION_LABELS, COMPLAINT_ACTION_LABELS, ADMIN_STATUS_LABELS } from '../utils/status.js';
@@ -39,7 +39,6 @@ export default function AdminSession({ token, onLogout }) {
   const [notifyCustomer, setNotifyCustomer] = useState(true);
   const [cancelPrompt, setCancelPrompt] = useState(null);
   const [statusNotice, setStatusNotice] = useState(null);
-  const [copiedTrackUrl, setCopiedTrackUrl] = useState(false);
   const loadSequence = useRef(0);
   const openDetailRef = useRef({ kind: 'dashboard', id: null });
 
@@ -162,7 +161,6 @@ export default function AdminSession({ token, onLogout }) {
         status_note: res.statusNote ?? null,
         history: res.history || curr.history,
         allowedTransitions: res.allowedTransitions || [],
-        trackingUrl: res.trackingUrl || curr.trackingUrl,
       } : curr));
       setStatusNoteDraft(res.statusNote || '');
       setCancelPrompt(null);
@@ -578,34 +576,6 @@ export default function AdminSession({ token, onLogout }) {
                               {statusLabel(detail.status)}
                             </em>
                           </div>
-                          {detail.trackingUrl && (
-                            <div className="detail-track-actions">
-                              <a
-                                href={detail.trackingUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="detail-track-link"
-                                title="Buka halaman pelacakan pelanggan"
-                              >
-                                <ExternalLink size={13} /> Lacak
-                              </a>
-                              <button
-                                type="button"
-                                className="detail-track-copy"
-                                onClick={async () => {
-                                  try {
-                                    await navigator.clipboard.writeText(detail.trackingUrl);
-                                    setCopiedTrackUrl(true);
-                                    window.setTimeout(() => setCopiedTrackUrl(false), 2000);
-                                  } catch {
-                                    // Abaikan bila clipboard tidak tersedia
-                                  }
-                                }}
-                              >
-                                {copiedTrackUrl ? <><Check size={12} /> Tersalin</> : <><Copy size={12} /> Salin Link</>}
-                              </button>
-                            </div>
-                          )}
                         </div>
 
                         {statusNotice && (
@@ -615,7 +585,7 @@ export default function AdminSession({ token, onLogout }) {
                         )}
 
                         <label className="detail-note-label">
-                          Catatan untuk pelanggan (tampil di lacak &amp; WA)
+                          Catatan untuk pelanggan (dikirim via WA)
                           <textarea
                             rows={2}
                             maxLength={500}
