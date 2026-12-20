@@ -3,9 +3,13 @@ import {
   ArrowLeft,
   ArrowUpDown,
   MessageSquare,
+  Plus,
   Search,
   Send,
+  SlidersHorizontal,
+  Trash2,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { request } from '../api/client.js';
 import { useWhatsAppRealtime } from '../hooks/useWhatsAppRealtime.js';
@@ -131,6 +135,13 @@ export default function WhatsAppPanel() {
   const [updatingResolve, setUpdatingResolve] = useState(false);
   const [mobileView, setMobileView] = useState('list'); // list | chat | info
   const [panelError, setPanelError] = useState('');
+  const [showTplModal, setShowTplModal] = useState(false);
+  const [tplTab, setTplTab] = useState('quick'); // quick | bot
+  const [botTemplates, setBotTemplates] = useState([]);
+  const [newTplLabel, setNewTplLabel] = useState('');
+  const [newTplContent, setNewTplContent] = useState('');
+  const [tplBusy, setTplBusy] = useState(false);
+  const [tplNotice, setTplNotice] = useState('');
 
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
@@ -162,7 +173,15 @@ export default function WhatsAppPanel() {
   const loadTemplates = useCallback(() => {
     request('/panel/whatsapp/templates')
       .then((res) => {
-        if (Array.isArray(res?.data) && res.data.length > 0) setTemplates(res.data);
+        if (Array.isArray(res?.data)) setTemplates(res.data);
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadBotTemplates = useCallback(() => {
+    request('/panel/whatsapp/bot-templates')
+      .then((res) => {
+        if (Array.isArray(res?.data)) setBotTemplates(res.data);
       })
       .catch(() => {});
   }, []);
@@ -374,6 +393,87 @@ export default function WhatsAppPanel() {
     }
   };
 
+  const openTemplateModal = () => {
+    setTplNotice('');
+    setShowTplModal(true);
+    loadTemplates();
+    loadBotTemplates();
+  };
+
+  const addQuickTemplate = async (e) => {
+    e.preventDefault();
+    if (!newTplContent.trim() || tplBusy) return;
+    setTplBusy(true);
+    setTplNotice('');
+    try {
+      const res = await request('/panel/whatsapp/templates', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: newTplLabel.trim() || undefined,
+          content: newTplContent.trim(),
+        }),
+      });
+      if (Array.isArray(res?.data)) setTemplates(res.data);
+      setNewTplLabel('');
+      setNewTplContent('');
+      setTplNotice('Template balasan cepat ditambahkan.');
+    } catch (err) {
+      setTplNotice(err?.message || 'Gagal menambah template.');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
+  const updateQuickTemplate = async (id, label, content) => {
+    if (!content.trim() || tplBusy) return;
+    setTplBusy(true);
+    setTplNotice('');
+    try {
+      const res = await request(`/panel/whatsapp/templates/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ label: label.trim() || undefined, content: content.trim() }),
+      });
+      if (Array.isArray(res?.data)) setTemplates(res.data);
+      setTplNotice('Template balasan cepat disimpan.');
+    } catch (err) {
+      setTplNotice(err?.message || 'Gagal menyimpan template.');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
+  const deleteQuickTemplate = async (id) => {
+    if (tplBusy) return;
+    setTplBusy(true);
+    setTplNotice('');
+    try {
+      const res = await request(`/panel/whatsapp/templates/${id}`, { method: 'DELETE' });
+      if (Array.isArray(res?.data)) setTemplates(res.data);
+      setTplNotice('Template dihapus.');
+    } catch (err) {
+      setTplNotice(err?.message || 'Gagal menghapus template.');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
+  const updateBotTemplate = async (key, content) => {
+    if (!content.trim() || tplBusy) return;
+    setTplBusy(true);
+    setTplNotice('');
+    try {
+      await request(`/panel/whatsapp/bot-templates/${key}`, {
+        method: 'PUT',
+        body: JSON.stringify({ content: content.trim() }),
+      });
+      setTplNotice(`Template bot "${key}" berhasil disimpan.`);
+    } catch (err) {
+      setTplNotice(err?.message || 'Gagal menyimpan template bot.');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
   const activeStatus = getStatusMeta(activeConv);
   const notesChanged = activeConv ? notesDraft !== (activeConv.internal_notes || '') : false;
   const isAdminMode = activeConv?.state === 'ADMIN_ACTIVE' || activeConv?.state === 'WAITING_ADMIN';
@@ -385,9 +485,15 @@ export default function WhatsAppPanel() {
           <h1>WhatsApp</h1>
           <p>Baca dan balas pesan pelanggan dari sini. Pesan baru muncul sendiri tiap beberapa detik.</p>
         </div>
-        <span className={`wa-conn-pill ${health.connected ? 'online' : 'offline'}`}>
-          {health.connected ? 'Terhubung' : 'Terputus'}
-        </span>
+        <div className="wa-hero-actions">
+          <button type="button" className="wa-manage-tpl-btn" onClick={openTemplateModal}>
+            <SlidersHorizontal size={14} />
+            <span>Atur Template</span>
+          </button>
+          <span className={`wa-conn-pill ${health.connected ? 'online' : 'offline'}`}>
+            {health.connected ? 'Terhubung' : 'Terputus'}
+          </span>
+        </div>
       </header>
 
       {health.checked && !health.connected && (
@@ -584,6 +690,15 @@ export default function WhatsAppPanel() {
               </div>
 
               <div className="wa-templates-bar" aria-label="Template balasan cepat">
+                <button
+                  type="button"
+                  className="wa-tpl-edit-chip"
+                  onClick={openTemplateModal}
+                  title="Tambah atau ubah template balasan"
+                >
+                  <SlidersHorizontal size={12} />
+                  <span>Template</span>
+                </button>
                 {templates.map((tpl) => (
                   <button
                     key={tpl.id}
@@ -701,6 +816,110 @@ export default function WhatsAppPanel() {
           </>
         )}
       </section>
+
+      {showTplModal && (
+        <div className="wa-modal-backdrop" role="dialog" aria-modal="true" aria-label="Pengaturan Template">
+          <div className="wa-modal">
+            <div className="wa-modal-header">
+              <h2>Pengaturan Template Pesan</h2>
+              <button type="button" className="wa-modal-close" onClick={() => setShowTplModal(false)} aria-label="Tutup">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="wa-modal-tabs">
+              <button type="button" className={tplTab === 'quick' ? 'active' : ''} onClick={() => setTplTab('quick')}>
+                Balasan Cepat Admin ({templates.length})
+              </button>
+              <button type="button" className={tplTab === 'bot' ? 'active' : ''} onClick={() => setTplTab('bot')}>
+                Template Bot Otomatis ({botTemplates.length})
+              </button>
+            </div>
+            <div className="wa-modal-body">
+              {tplNotice && <div className="wa-info-hint" style={{ color: '#0f6b36', fontWeight: 600 }}>{tplNotice}</div>}
+
+              {tplTab === 'quick' ? (
+                <>
+                  <form className="wa-tpl-card" onSubmit={addQuickTemplate}>
+                    <strong>Tambah Template Balasan Cepat Baru</strong>
+                    <input
+                      type="text"
+                      value={newTplLabel}
+                      onChange={(e) => setNewTplLabel(e.target.value)}
+                      placeholder="Label singkat chip (opsional)"
+                      maxLength={80}
+                    />
+                    <textarea
+                      value={newTplContent}
+                      onChange={(e) => setNewTplContent(e.target.value)}
+                      placeholder="Isi pesan lengkap yang akan masuk ke kolom balas..."
+                      maxLength={2000}
+                      required
+                    />
+                    <div className="wa-tpl-card-actions">
+                      <button type="submit" className="wa-btn-primary" disabled={tplBusy || !newTplContent.trim()}>
+                        <Plus size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                        Tambah Template
+                      </button>
+                    </div>
+                  </form>
+
+                  {templates.map((tpl) => (
+                    <div key={tpl.id} className="wa-tpl-card">
+                      <input
+                        type="text"
+                        value={tpl.label}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTemplates((prev) => prev.map((t) => (t.id === tpl.id ? { ...t, label: val } : t)));
+                        }}
+                        maxLength={80}
+                      />
+                      <textarea
+                        value={tpl.content}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTemplates((prev) => prev.map((t) => (t.id === tpl.id ? { ...t, content: val } : t)));
+                        }}
+                        maxLength={2000}
+                      />
+                      <div className="wa-tpl-card-actions">
+                        <button type="button" className="wa-btn-danger" disabled={tplBusy} onClick={() => deleteQuickTemplate(tpl.id)}>
+                          <Trash2 size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                          Hapus
+                        </button>
+                        <button type="button" className="wa-btn-primary" disabled={tplBusy} onClick={() => updateQuickTemplate(tpl.id, tpl.label, tpl.content)}>
+                          Simpan
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                botTemplates.map((bt) => (
+                  <div key={bt.key} className="wa-tpl-card">
+                    <div className="wa-tpl-card-head">
+                      <code>{bt.key}</code>
+                    </div>
+                    <textarea
+                      value={bt.content}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setBotTemplates((prev) => prev.map((item) => (item.key === bt.key ? { ...item, content: val } : item)));
+                      }}
+                      maxLength={2000}
+                    />
+                    <div className="wa-tpl-card-actions">
+                      <button type="button" className="wa-btn-primary" disabled={tplBusy} onClick={() => updateBotTemplate(bt.key, bt.content)}>
+                        Simpan
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

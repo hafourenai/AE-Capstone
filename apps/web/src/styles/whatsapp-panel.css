@@ -52,13 +52,14 @@ button {
 }
 
 .wa-page {
-  min-height: 100dvh;
+  height: 100dvh;
   max-width: 1440px;
   margin: 0 auto;
-  padding: 18px 24px 24px;
+  padding: 16px 24px 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  overflow: hidden;
 }
 
 /* ── Top green banner ───────────────────────────────────────────── */
@@ -169,9 +170,8 @@ button {
   border-radius: 14px;
   overflow: hidden;
   display: grid;
-  min-height: 540px;
-  height: calc(100dvh - 208px);
-  max-height: 820px;
+  flex: 1;
+  min-height: 0;
 }
 
 .wa-board.empty-selection {
@@ -352,6 +352,7 @@ button {
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 
@@ -361,6 +362,8 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .wa-conv-top strong {
@@ -379,6 +382,7 @@ button {
 }
 
 .wa-conv-preview {
+  flex: 1;
   min-width: 0;
   font-size: 12.5px;
   color: var(--wa-text-secondary);
@@ -859,6 +863,198 @@ button {
   cursor: not-allowed;
 }
 
+.wa-hero-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wa-manage-tpl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wa-manage-tpl-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.wa-tpl-edit-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px dashed var(--wa-green);
+  background: #ffffff;
+  color: var(--wa-green);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wa-tpl-edit-chip:hover {
+  background: #eef7f1;
+}
+
+/* ── Template modal ─────────────────────────────────────────────── */
+.wa-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 25, 19, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.wa-modal {
+  width: min(100%, 720px);
+  max-height: 86dvh;
+  background: var(--wa-surface);
+  border: 1px solid var(--wa-border);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+}
+
+.wa-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--wa-border);
+}
+
+.wa-modal-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.wa-modal-close {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--wa-border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.wa-modal-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 10px 20px 0;
+  border-bottom: 1px solid var(--wa-border);
+  background: #fbfaf5;
+}
+
+.wa-modal-tabs button {
+  padding: 8px 14px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wa-text-secondary);
+}
+
+.wa-modal-tabs button.active {
+  color: var(--wa-green);
+  border-bottom-color: var(--wa-green);
+}
+
+.wa-modal-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  display: grid;
+  gap: 16px;
+}
+
+.wa-tpl-card {
+  border: 1px solid var(--wa-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #fcfbf8;
+  display: grid;
+  gap: 8px;
+}
+
+.wa-tpl-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wa-tpl-card-head code {
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  color: var(--wa-green);
+  font-weight: 600;
+}
+
+.wa-tpl-card input,
+.wa-tpl-card textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--wa-border-strong);
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.wa-tpl-card textarea {
+  min-height: 70px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.wa-tpl-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.wa-btn-primary {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--wa-green-accent);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.wa-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.wa-btn-danger {
+  padding: 7px 12px;
+  border: 1px solid var(--wa-danger-border);
+  border-radius: 8px;
+  background: var(--wa-danger-bg);
+  color: var(--wa-danger-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 /* ── Responsive ─────────────────────────────────────────────────── */
 @media (max-width: 1040px) {
   .wa-board.has-selection {
@@ -907,6 +1103,9 @@ button {
 
 @media (max-width: 720px) {
   .wa-page {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
     padding: 12px;
   }
   .wa-hero {

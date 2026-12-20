@@ -67,13 +67,15 @@ export function extractIncomingMessage(event, sessionName) {
   const pushName = String(
     payload._data?.notifyName || payload._data?.Info?.PushName || payload.notifyName || ''
   ).trim();
+  const rawPhoneSource = senderAlt || (chatId.endsWith('@lid') ? '' : payload.from);
+  const phone = rawPhoneSource ? normalizePhoneNumber(rawPhoneSource) : `lid:${chatId.split('@')[0]}`;
   return {
     kind: hasMedia ? 'media' : 'text',
     mediaType,
     pushName,
     messageId,
     chatId,
-    phone: normalizePhoneNumber(senderAlt || payload.from),
+    phone,
     raw,
     timestamp: payload.timestamp ?? null,
   };

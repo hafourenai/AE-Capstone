@@ -281,7 +281,27 @@ export function openDatabase(filename) {
       content TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS wa_quick_replies (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      content TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
   `);
+
+  const quickReplyCount = db.prepare('SELECT COUNT(*) AS count FROM wa_quick_replies').get().count;
+  if (!quickReplyCount) {
+    const seedQuickReply = db.prepare('INSERT OR IGNORE INTO wa_quick_replies(id, label, content, sort_order) VALUES (?, ?, ?, ?)');
+    [
+      ['greeting', 'Halo Kak, terima kasih sudah menghu...', 'Halo Kak, terima kasih sudah menghubungi Sambal Joelid! 🌶️ Ada yang bisa kami bantu hari ini?', 1],
+      ['delivery_web', 'Untuk pesan antar, Kakak bisa pesan l...', 'Untuk pesan antar, Kakak bisa pesan langsung melalui website kami di https://sambal-joelid.vercel.app ya Kak 😊', 2],
+      ['apology_complaint', 'Mohon maaf atas ketidaknyamananny...', 'Mohon maaf atas ketidaknyamanannya ya, Kak 🙏 Keluhan Kakak sudah kami catat dan sedang kami tindak lanjuti.', 3],
+      ['thank_you', 'Terima kasih sudah memesan di Sambal...', 'Terima kasih sudah memesan di Sambal Joelid, Kak! Semoga suka dengan hidangannya dan ditunggu pesanan berikutnya ya 🌶️😊', 4],
+      ['order_ready', 'Pesanan Kakak sedang disiapkan di d...', 'Pesanan Kakak saat ini sedang kami siapkan di dapur ya Kak. Mohon ditunggu sebentar 🙏', 5],
+    ].forEach(([id, label, content, sortOrder]) => seedQuickReply.run(id, label, content, sortOrder));
+  }
 
   // Migrasi alias lama (JSON) ke tabel acuan yang sudah dinormalisasi — sekali saja.
   const aliasMigrationDone = db.prepare("SELECT value FROM business_settings WHERE key = 'aliases_migrated_v1'").get();
@@ -389,6 +409,38 @@ export function openDatabase(filename) {
   
   initSchema();
   applyMenuRevision(db);
+
+  // Merge duplicate whatsapp_conversations sharing the same normalized phone digits.
+  db.transaction(() => {
+    const rows = db.prepare('SELECT id, phone, chat_id, customer_name, last_activity_at FROM whatsapp_conversations ORDER BY COALESCE(last_activity_at, created_at) DESC, id DESC').all();
+    const seen = new Map();
+    for (const row of rows) {
+      if (!row.phone || String(row.phone).startsWith('lid:')) continue;
+      let digits = String(row.phone).split('@')[0].split(':')[0].replace(/\D/g, '');
+      if (!digits) continue;
+      if (!digits.startsWith('62') && digits.startsWith('0')) digits = `62${digits.slice(1)}`;
+      if (!digits.startsWith('62')) digits = `62${digits}`;
+
+      const keeper = seen.get(digits);
+      if (!keeper) {
+        seen.set(digits, row);
+        if (row.phone !== digits) {
+          const conflict = db.prepare('SELECT id FROM whatsapp_conversations WHERE phone = ? AND id != ?').get(digits, row.id);
+          if (!conflict) db.prepare('UPDATE whatsapp_conversations SET phone = ? WHERE id = ?').run(digits, row.id);
+        }
+      } else {
+        db.prepare('UPDATE whatsapp_messages SET conversation_id = ? WHERE conversation_id = ?').run(keeper.id, row.id);
+        db.prepare('UPDATE whatsapp_pending_actions SET conversation_id = ? WHERE conversation_id = ?').run(keeper.id, row.id);
+        db.prepare('DELETE FROM whatsapp_cart WHERE conversation_id = ?').run(row.id);
+        db.prepare('DELETE FROM whatsapp_conversations WHERE id = ?').run(row.id);
+        if (!keeper.customer_name && row.customer_name) {
+          db.prepare('UPDATE whatsapp_conversations SET customer_name = ? WHERE id = ?').run(row.customer_name, keeper.id);
+          keeper.customer_name = row.customer_name;
+        }
+      }
+    }
+  })();
+
   return db;
 }
 

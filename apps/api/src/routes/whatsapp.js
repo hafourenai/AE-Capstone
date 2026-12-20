@@ -43,8 +43,19 @@ function classifyConversation(row) {
   return 'AI_ACTIVE';
 }
 
+function formatMaskedPhone(phone) {
+  const raw = String(phone || '');
+  if (raw.startsWith('lid:')) return 'ID WhatsApp';
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length >= 9) {
+    return `${digits.slice(0, 5)}••••${digits.slice(-3)}`;
+  }
+  return maskCustomerPhone(raw);
+}
+
 function serializeConversationSummary(row, { includeRawPhone = false } = {}) {
-  const maskedPhone = maskCustomerPhone(row.phone);
+  const maskedPhone = formatMaskedPhone(row.phone);
   const base = {
     id: row.id,
     customer_name: row.customer_name || null,
@@ -72,9 +83,12 @@ function serializeConversationSummary(row, { includeRawPhone = false } = {}) {
   return base;
 }
 
-function listConversationsQuery(db, { state = '', q = '', limit = 200, offset = 0 } = {}) {
+function listConversationsQuery(db, { state = '', q = '', limit = 200, offset = 0, requireMessages = false } = {}) {
   const where = [];
   const params = { limit, offset };
+  if (requireMessages) {
+    where.push('EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.conversation_id = c.id)');
+  }
   if (state) {
     where.push('c.state = @state');
     params.state = state;
@@ -155,7 +169,13 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
       const pageSize = includeRawPhone ? 20 : 200;
       const pageNum = Math.max(1, Number(page) || 1);
       const offset = (pageNum - 1) * pageSize;
-      const { rows, total } = listConversationsQuery(db, { state, q, limit: pageSize, offset });
+      const { rows, total } = listConversationsQuery(db, {
+        state,
+        q,
+        limit: pageSize,
+        offset,
+        requireMessages: !includeRawPhone,
+      });
       const data = rows.map(row => serializeConversationSummary(row, { includeRawPhone }));
       res.json({ data, total, page: pageNum });
     };
@@ -297,6 +317,16 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
     res.json({ ok: true, internalNotes: notes });
   }
 
+  const quickReplyInput = z.object({
+    label: z.string().trim().min(1).max(80).optional(),
+    content: z.string().trim().min(1).max(2000),
+  });
+
+  const getQuickReplies = () => {
+    const rows = db.prepare('SELECT id, label, content, sort_order FROM wa_quick_replies ORDER BY sort_order ASC, updated_at ASC').all();
+    return rows.length ? rows : QUICK_REPLY_TEMPLATES;
+  };
+
   // Existing authenticated /admin/whatsapp/* routes (preserve backward compatibility).
   router.get('/admin/whatsapp/conversations', handleList({ includeRawPhone: true }));
   router.get('/admin/whatsapp/conversations/:id', handleDetail({ includeRawPhone: true }));
@@ -305,7 +335,7 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
   router.patch('/admin/whatsapp/conversations/:id/state', validate(stateSchema), handleUpdateState);
   router.patch('/admin/whatsapp/conversations/:id/resolve', validate(resolveSchema), handleResolve);
   router.patch('/admin/whatsapp/conversations/:id/notes', validate(notesSchema), handleNotes);
-  router.get('/admin/whatsapp/templates', (_req, res) => res.json({ data: QUICK_REPLY_TEMPLATES }));
+  router.get('/admin/whatsapp/templates', (_req, res) => res.json({ data: getQuickReplies() }));
 
   // Passwordless /panel/whatsapp/* routes protected by CORS/Origin Guard.
   if (panelGuard) {
@@ -314,7 +344,40 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
     panel.get('/health', async (_req, res) => {
       res.json(await checkWahaHealth());
     });
-    panel.get('/templates', (_req, res) => res.json({ data: QUICK_REPLY_TEMPLATES }));
+    panel.get('/templates', (_req, res) => res.json({ data: getQuickReplies() }));
+    panel.post('/templates', validate(quickReplyInput), (req, res) => {
+      const id = `tpl-${crypto.randomUUID().slice(0, 8)}`;
+      const content = req.body.content;
+      const label = req.body.label || (content.length > 38 ? `${content.slice(0, 35)}...` : content);
+      const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS maxOrder FROM wa_quick_replies').get().maxOrder;
+      db.prepare('INSERT INTO wa_quick_replies(id, label, content, sort_order, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)')
+        .run(id, label, content, maxOrder + 1);
+      res.status(201).json({ data: getQuickReplies(), created: { id, label, content } });
+    });
+    panel.put('/templates/:id', validate(quickReplyInput), (req, res) => {
+      const content = req.body.content;
+      const label = req.body.label || (content.length > 38 ? `${content.slice(0, 35)}...` : content);
+      const result = db.prepare('UPDATE wa_quick_replies SET label=?, content=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+        .run(label, content, req.params.id);
+      if (!result.changes) return res.sendStatus(404);
+      res.json({ data: getQuickReplies() });
+    });
+    panel.delete('/templates/:id', (req, res) => {
+      const result = db.prepare('DELETE FROM wa_quick_replies WHERE id=?').run(req.params.id);
+      if (!result.changes) return res.sendStatus(404);
+      res.json({ data: getQuickReplies() });
+    });
+    panel.get('/bot-templates', (_req, res) => {
+      const rows = db.prepare('SELECT key, content, updated_at FROM message_templates ORDER BY key ASC').all();
+      res.json({ data: rows });
+    });
+    panel.put('/bot-templates/:key', validate(z.object({ content: z.string().trim().min(1).max(2000) })), (req, res) => {
+      const key = String(req.params.key);
+      if (!/^[a-z0-9_]{2,40}$/.test(key)) return res.status(422).json({ error: 'INVALID_TEMPLATE_KEY' });
+      db.prepare('INSERT INTO message_templates(key, content, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET content=excluded.content, updated_at=CURRENT_TIMESTAMP')
+        .run(key, req.body.content);
+      res.json({ key, content: req.body.content });
+    });
     panel.get('/conversations', handleList({ includeRawPhone: false }));
     panel.get('/conversations/:id', handleDetail({ includeRawPhone: false }));
     panel.get('/conversations/:id/messages', handleMessagesList);
