@@ -34,9 +34,13 @@ export const BATAL = new Set([
 ]);
 
 export const MENU = [
-  'daftar menu', 'list menu', 'lihat menu', 'menu apa', 'ada menu apa',
-  'menu nya apa', 'menunya apa', 'pilihan menu', 'daftar harga', 'harga menu',
-  'berapa harganya', 'harganya berapa',
+  'daftar menu', 'daftar menunya', 'list menu', 'list menunya',
+  'lihat menu', 'lihat menunya', 'lihat menu nya',
+  'liat menu', 'liat menunya', 'liat menu nya',
+  'cek menu', 'cek menunya', 'minta menu', 'kirim menu', 'tampilin menu', 'tampilkan menu',
+  'menu dong', 'menu kak', 'menu min', 'ada menu', 'menu apa', 'menu apa aja', 'menu apa saja',
+  'ada menu apa', 'menu nya', 'menunya', 'menu nya apa', 'menunya apa',
+  'pilihan menu', 'daftar harga', 'harga menu', 'berapa harganya', 'harganya berapa',
 ];
 
 export const JAM = [
