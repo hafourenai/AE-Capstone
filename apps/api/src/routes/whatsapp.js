@@ -2,7 +2,8 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { validate } from '../middleware/validate.js';
-import { maskCustomerPhone } from '../services/tracking.js';
+import { applyStatusUpdate, maskCustomerPhone } from '../services/tracking.js';
+import { orderTransitions } from '../database.js';
 
 export const WA_FAILED_MESSAGE_TEXT = 'Server WAHA tidak bisa dihubungi. Coba kirim lagi.';
 
@@ -123,7 +124,7 @@ function listConversationsQuery(db, { state = '', q = '', limit = 200, offset = 
   };
 }
 
-export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, panelGuard = null }) {
+export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, panelGuard = null, templates = null, trackNs = null, publicWebUrl = '' }) {
   const router = express.Router();
   const emitWhatsApp = (event, payload) => {
     io?.to?.('admins')?.emit(event, payload);
@@ -203,7 +204,17 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
       const messages = db
         .prepare('SELECT id, conversation_id, waha_message_id, direction, sender_type, content, delivery_status, error_message, created_at FROM whatsapp_messages WHERE conversation_id = ? ORDER BY created_at ASC, id ASC')
         .all(conv.id);
-      res.json({ ...serializeConversationSummary(conv, { includeRawPhone }), messages });
+      const orderRows = db.prepare(`
+        SELECT o.id, o.reference_number, o.customer_name, o.branch_id, b.name AS branch_name, o.total_amount, o.status, o.notes, o.created_at
+        FROM customer_orders o
+        LEFT JOIN branches b ON b.id = o.branch_id
+        WHERE o.whatsapp_conversation_id = ? OR o.customer_phone = ?
+        ORDER BY o.created_at DESC, o.id DESC
+        LIMIT 10
+      `).all(conv.id, conv.phone);
+      const getItems = db.prepare('SELECT id, menu_name_snapshot, quantity, unit_price_snapshot, subtotal FROM customer_order_items WHERE order_id = ? ORDER BY id ASC');
+      const orders = orderRows.map(o => ({ ...o, items: getItems.all(o.id) }));
+      res.json({ ...serializeConversationSummary(conv, { includeRawPhone }), messages, orders });
     };
   }
 
@@ -377,6 +388,63 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
       db.prepare('INSERT INTO message_templates(key, content, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET content=excluded.content, updated_at=CURRENT_TIMESTAMP')
         .run(key, req.body.content);
       res.json({ key, content: req.body.content });
+    });
+    panel.get('/orders', (_req, res) => {
+      const orderRows = db.prepare(`
+        SELECT o.id, o.reference_number, o.customer_name, o.customer_phone, o.branch_id, b.name AS branch_name,
+               o.notes, o.total_amount, o.status, o.source, o.whatsapp_conversation_id, o.created_at, o.updated_at
+        FROM customer_orders o
+        LEFT JOIN branches b ON b.id = o.branch_id
+        WHERE o.source = 'WHATSAPP'
+        ORDER BY o.created_at DESC, o.id DESC
+        LIMIT 100
+      `).all();
+      const getItems = db.prepare('SELECT id, menu_name_snapshot, quantity, unit_price_snapshot, subtotal FROM customer_order_items WHERE order_id = ? ORDER BY id ASC');
+      const data = orderRows.map(o => ({
+        id: o.id,
+        reference_number: o.reference_number,
+        customer_name: o.customer_name,
+        masked_phone: formatMaskedPhone(o.customer_phone),
+        branch_id: o.branch_id,
+        branch_name: o.branch_name || o.branch_id,
+        notes: o.notes || '',
+        total_amount: o.total_amount,
+        status: o.status,
+        allowedTransitions: orderTransitions[o.status] || [],
+        whatsapp_conversation_id: o.whatsapp_conversation_id || null,
+        created_at: o.created_at,
+        items: getItems.all(o.id),
+      }));
+      res.json({ data });
+    });
+    panel.patch('/orders/:id/status', validate(z.object({
+      status: z.enum(['NEW', 'CONFIRMED', 'PROCESSING', 'COMPLETED', 'CANCELLED']),
+      note: z.string().trim().max(500).optional().nullable(),
+      notifyCustomer: z.boolean().optional().default(true),
+    })), async (req, res) => {
+      try {
+        const result = await applyStatusUpdate({
+          db,
+          waha,
+          io,
+          trackNs,
+          templates,
+          publicWebUrl: publicWebUrl || env.publicWebUrl,
+          kind: 'order',
+          table: 'customer_orders',
+          transitions: orderTransitions,
+          event: 'order:updated',
+          id: req.params.id,
+          status: req.body.status,
+          note: req.body.note,
+          notifyCustomer: req.body.notifyCustomer,
+        });
+        if (!result.body) return res.sendStatus(result.httpStatus);
+        res.status(result.httpStatus).json(result.body);
+      } catch (error) {
+        console.error('[Panel Order Status Error]', error);
+        res.status(500).json({ error: 'STATUS_UPDATE_FAILED', message: 'Gagal memperbarui status pesanan.' });
+      }
     });
     panel.get('/conversations', handleList({ includeRawPhone: false }));
     panel.get('/conversations/:id', handleDetail({ includeRawPhone: false }));

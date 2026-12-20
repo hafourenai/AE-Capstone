@@ -132,7 +132,7 @@ api.use(createSettingsRouter({ db }));
 api.use(createLearningRouter({ db, messageLogger, env }));
 api.use(createRecordsRouter({ db, waha, io, trackNs, templates, publicWebUrl: env.publicWebUrl }));
 api.use(createDashboardRouter({ db }));
-api.use(createWhatsAppRouter({ db, waha, io, waPanelNs, env, panelGuard }));
+api.use(createWhatsAppRouter({ db, waha, io, waPanelNs, env, panelGuard, templates, trackNs, publicWebUrl: env.publicWebUrl }));
 api.use(createFsIntegrationRouter({ db, waha, io, waPanelNs, env }));
 
 api.use((req, res, next) => { res.locals.db = db; next(); });

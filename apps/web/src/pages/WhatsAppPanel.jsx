@@ -6,6 +6,7 @@ import {
   Plus,
   Search,
   Send,
+  ShoppingBag,
   SlidersHorizontal,
   Trash2,
   WifiOff,
@@ -106,6 +107,26 @@ function getStatusMeta(conv) {
   return { key: 'NEEDS_REPLY', label: 'Perlu dibalas', className: 'needs-reply' };
 }
 
+function formatRupiah(amount) {
+  const value = Number(amount);
+  return `Rp ${Number.isFinite(value) ? value.toLocaleString('id-ID') : '0'}`;
+}
+
+const ORDER_STATUS_LABELS = {
+  NEW: 'Baru',
+  CONFIRMED: 'Dikonfirmasi',
+  PROCESSING: 'Diproses',
+  COMPLETED: 'Selesai',
+  CANCELLED: 'Dibatalkan',
+};
+
+const ORDER_ACTION_LABELS = {
+  CONFIRMED: 'Konfirmasi',
+  PROCESSING: 'Proses',
+  COMPLETED: 'Selesai',
+  CANCELLED: 'Batalkan',
+};
+
 function formatPreview(conv) {
   const text = String(conv?.last_message_content || '').trim();
   if (!text) return 'Belum ada pesan';
@@ -142,6 +163,10 @@ export default function WhatsAppPanel() {
   const [newTplContent, setNewTplContent] = useState('');
   const [tplBusy, setTplBusy] = useState(false);
   const [tplNotice, setTplNotice] = useState('');
+  const [orders, setOrders] = useState([]);
+  const [showOrdersModal, setShowOrdersModal] = useState(false);
+  const [orderBusyId, setOrderBusyId] = useState(null);
+  const [orderNotice, setOrderNotice] = useState('');
 
   const bottomRef = useRef(null);
   const textareaRef = useRef(null);
@@ -186,6 +211,14 @@ export default function WhatsAppPanel() {
       .catch(() => {});
   }, []);
 
+  const loadOrders = useCallback(() => {
+    request('/panel/whatsapp/orders')
+      .then((res) => {
+        if (Array.isArray(res?.data)) setOrders(res.data);
+      })
+      .catch(() => {});
+  }, []);
+
   const loadConversations = useCallback(() => {
     request('/panel/whatsapp/conversations')
       .then((res) => {
@@ -220,14 +253,16 @@ export default function WhatsAppPanel() {
     loadHealth();
     loadTemplates();
     loadConversations();
+    loadOrders();
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       loadHealth();
       loadConversations();
+      loadOrders();
       if (selectedIdRef.current) loadConversationDetail(selectedIdRef.current);
     }, 5000);
     return () => clearInterval(interval);
-  }, [loadHealth, loadTemplates, loadConversations, loadConversationDetail]);
+  }, [loadHealth, loadTemplates, loadConversations, loadOrders, loadConversationDetail]);
 
   const handleRealtime = useCallback((payload) => {
     loadConversations();
@@ -474,6 +509,43 @@ export default function WhatsAppPanel() {
     }
   };
 
+  const updateOrderStatus = async (orderId, nextStatus) => {
+    if (orderBusyId) return;
+    setOrderBusyId(orderId);
+    setOrderNotice('');
+    try {
+      await request(`/panel/whatsapp/orders/${orderId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus, notifyCustomer: true }),
+      });
+      setOrderNotice(`Status pesanan diperbarui ke "${ORDER_STATUS_LABELS[nextStatus] || nextStatus}".`);
+      loadOrders();
+      if (selectedIdRef.current) loadConversationDetail(selectedIdRef.current);
+    } catch (err) {
+      setOrderNotice(err?.message || 'Gagal memperbarui status pesanan.');
+    } finally {
+      setOrderBusyId(null);
+    }
+  };
+
+  const openChatFromOrder = (convId) => {
+    if (!convId) return;
+    const found = conversations.find((c) => Number(c.id) === Number(convId));
+    setShowOrdersModal(false);
+    if (found) {
+      selectConversation(found);
+    } else {
+      setSelectedId(convId);
+      setMobileView('chat');
+      loadConversationDetail(convId, { syncNotes: true });
+    }
+  };
+
+  const activeOrderCount = useMemo(
+    () => orders.filter((o) => ['NEW', 'CONFIRMED', 'PROCESSING'].includes(o.status)).length,
+    [orders]
+  );
+
   const activeStatus = getStatusMeta(activeConv);
   const notesChanged = activeConv ? notesDraft !== (activeConv.internal_notes || '') : false;
   const isAdminMode = activeConv?.state === 'ADMIN_ACTIVE' || activeConv?.state === 'WAITING_ADMIN';
@@ -486,6 +558,15 @@ export default function WhatsAppPanel() {
           <p>Baca dan balas pesan pelanggan dari sini. Pesan baru muncul sendiri tiap beberapa detik.</p>
         </div>
         <div className="wa-hero-actions">
+          <button
+            type="button"
+            className="wa-manage-tpl-btn"
+            onClick={() => { setOrderNotice(''); setShowOrdersModal(true); loadOrders(); }}
+          >
+            <ShoppingBag size={14} />
+            <span>Pesanan WA</span>
+            {activeOrderCount > 0 && <em className="wa-hero-badge">{activeOrderCount}</em>}
+          </button>
           <button type="button" className="wa-manage-tpl-btn" onClick={openTemplateModal}>
             <SlidersHorizontal size={14} />
             <span>Atur Template</span>
@@ -803,10 +884,115 @@ export default function WhatsAppPanel() {
                   {savingNotes ? 'Menyimpan...' : notesSaved ? 'Catatan tersimpan' : 'Simpan catatan'}
                 </button>
               </div>
+
+              {Array.isArray(activeConv.orders) && activeConv.orders.length > 0 && (
+                <>
+                  <hr className="wa-info-divider" />
+                  <div className="wa-info-block">
+                    <label>Pesanan dari WA ({activeConv.orders.length})</label>
+                    <div className="wa-info-orders">
+                      {activeConv.orders.map((ord) => (
+                        <div key={ord.id} className="wa-info-order-card">
+                          <div className="wa-info-order-top">
+                            <code>{ord.reference_number}</code>
+                            <span className={`wa-order-badge status-${String(ord.status || '').toLowerCase()}`}>
+                              {ORDER_STATUS_LABELS[ord.status] || ord.status}
+                            </span>
+                          </div>
+                          <div className="wa-info-order-meta">
+                            <span>{ord.branch_name || ord.branch_id}</span>
+                            <strong>{formatRupiah(ord.total_amount)}</strong>
+                          </div>
+                          {Array.isArray(ord.items) && ord.items.length > 0 && (
+                            <ul className="wa-info-order-items">
+                              {ord.items.map((it) => (
+                                <li key={it.id}>{it.quantity}× {it.menu_name_snapshot}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </aside>
           </>
         )}
       </section>
+
+      {showOrdersModal && (
+        <div className="wa-modal-backdrop" role="dialog" aria-modal="true" aria-label="Pesanan Masuk dari WhatsApp">
+          <div className="wa-modal">
+            <div className="wa-modal-header">
+              <h2>Pesanan Masuk dari WhatsApp ({orders.length})</h2>
+              <button type="button" className="wa-modal-close" onClick={() => setShowOrdersModal(false)} aria-label="Tutup">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="wa-modal-body">
+              {orderNotice && <div className="wa-info-hint" style={{ color: '#0f6b36', fontWeight: 600 }}>{orderNotice}</div>}
+              {orders.length === 0 ? (
+                <p className="wa-info-hint">Belum ada pesanan masuk dari WhatsApp.</p>
+              ) : (
+                orders.map((ord) => (
+                  <div key={ord.id} className="wa-tpl-card">
+                    <div className="wa-tpl-card-head">
+                      <div>
+                        <code>{ord.reference_number}</code>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 2 }}>
+                          {ord.customer_name || 'Pelanggan'} · <span style={{ fontWeight: 400, color: '#5c665f' }}>{ord.masked_phone}</span>
+                        </div>
+                      </div>
+                      <span className={`wa-order-badge status-${String(ord.status || '').toLowerCase()}`}>
+                        {ORDER_STATUS_LABELS[ord.status] || ord.status}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: '#5c665f' }}>
+                      Cabang: <strong>{ord.branch_name || '-'}</strong> · Total: <strong style={{ color: '#18231c' }}>{formatRupiah(ord.total_amount)}</strong>
+                    </div>
+                    {Array.isArray(ord.items) && ord.items.length > 0 && (
+                      <ul className="wa-info-order-items" style={{ margin: '2px 0' }}>
+                        {ord.items.map((it) => (
+                          <li key={it.id}>{it.quantity}× {it.menu_name_snapshot} ({formatRupiah(it.subtotal)})</li>
+                        ))}
+                      </ul>
+                    )}
+                    {ord.notes && (
+                      <div style={{ fontSize: 12, color: '#5c665f' }}>Catatan: {ord.notes}</div>
+                    )}
+                    <div className="wa-tpl-card-actions" style={{ flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 4 }}>
+                      {ord.whatsapp_conversation_id ? (
+                        <button
+                          type="button"
+                          className="wa-save-notes-btn"
+                          style={{ marginTop: 0, padding: '6px 12px', fontSize: 12 }}
+                          onClick={() => openChatFromOrder(ord.whatsapp_conversation_id)}
+                        >
+                          Buka Chat
+                        </button>
+                      ) : <span />}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {(ord.allowedTransitions || []).map((nextStatus) => (
+                          <button
+                            key={nextStatus}
+                            type="button"
+                            className={nextStatus === 'CANCELLED' ? 'wa-btn-danger' : 'wa-btn-primary'}
+                            disabled={orderBusyId === ord.id}
+                            onClick={() => updateOrderStatus(ord.id, nextStatus)}
+                          >
+                            {ORDER_ACTION_LABELS[nextStatus] || nextStatus}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {showTplModal && (
         <div className="wa-modal-backdrop" role="dialog" aria-modal="true" aria-label="Pengaturan Template">

@@ -439,6 +439,29 @@ export function openDatabase(filename) {
         }
       }
     }
+
+    // Also merge unlinked LID / non-standard-phone rows that share the exact same customer_name as a real 628... row.
+    const remaining = db.prepare('SELECT id, phone, chat_id, customer_name, last_activity_at FROM whatsapp_conversations ORDER BY COALESCE(last_activity_at, created_at) DESC, id DESC').all();
+    const realByName = new Map();
+    for (const row of remaining) {
+      const nameKey = String(row.customer_name || '').trim().toLowerCase();
+      if (!nameKey) continue;
+      if (/^628\d{7,12}$/.test(String(row.phone || ''))) {
+        if (!realByName.has(nameKey)) realByName.set(nameKey, row);
+      }
+    }
+    for (const row of remaining) {
+      const nameKey = String(row.customer_name || '').trim().toLowerCase();
+      if (!nameKey) continue;
+      const isPseudoPhone = String(row.phone || '').startsWith('lid:') || !/^628\d{7,12}$/.test(String(row.phone || ''));
+      const keeper = realByName.get(nameKey);
+      if (isPseudoPhone && keeper && keeper.id !== row.id) {
+        db.prepare('UPDATE whatsapp_messages SET conversation_id = ? WHERE conversation_id = ?').run(keeper.id, row.id);
+        db.prepare('UPDATE whatsapp_pending_actions SET conversation_id = ? WHERE conversation_id = ?').run(keeper.id, row.id);
+        db.prepare('DELETE FROM whatsapp_cart WHERE conversation_id = ?').run(row.id);
+        db.prepare('DELETE FROM whatsapp_conversations WHERE id = ?').run(row.id);
+      }
+    }
   })();
 
   return db;
