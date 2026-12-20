@@ -690,15 +690,6 @@ export default function WhatsAppPanel() {
               </div>
 
               <div className="wa-templates-bar" aria-label="Template balasan cepat">
-                <button
-                  type="button"
-                  className="wa-tpl-edit-chip"
-                  onClick={openTemplateModal}
-                  title="Tambah atau ubah template balasan"
-                >
-                  <SlidersHorizontal size={12} />
-                  <span>Template</span>
-                </button>
                 {templates.map((tpl) => (
                   <button
                     key={tpl.id}

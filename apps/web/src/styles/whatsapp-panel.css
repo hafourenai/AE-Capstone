@@ -889,24 +889,6 @@ button {
   background: rgba(255, 255, 255, 0.24);
 }
 
-.wa-tpl-edit-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px dashed var(--wa-green);
-  background: #ffffff;
-  color: var(--wa-green);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.wa-tpl-edit-chip:hover {
-  background: #eef7f1;
-}
-
 /* ── Template modal ─────────────────────────────────────────────── */
 .wa-modal-backdrop {
   position: fixed;
