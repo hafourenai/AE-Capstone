@@ -432,13 +432,13 @@ test('bot: cek status via opsi 4, kode referensi, "cek", dan proteksi kepemilika
   const foreignCheck = await bot.handle({ conversationId: otherConvId, phone: '628999', raw: myOrder.reference });
   assert.match(foreignCheck.reply, /tidak ditemukan/i);
 
-  // Budi kirim kode referensi (meski lowercase atau ada teks tambahan) -> tampil status, catatan, dan link lacak
+  // Budi kirim kode referensi (meski lowercase atau ada teks tambahan) -> tampil status dan catatan tanpa link lacak
   const byRef = await bot.handle({ conversationId, phone: '628111', raw: `cek ${myOrder.reference.toLowerCase()}` });
   assert.equal(byRef.intent, 'cek_status');
   assert.match(byRef.reply, new RegExp(myOrder.reference));
   assert.match(byRef.reply, /Diproses/);
   assert.match(byRef.reply, /Sedang dimasak di dapur/);
-  assert.match(byRef.reply, /https:\/\/sambaljoelid\.com\/lacak\//);
+  assert.doesNotMatch(byRef.reply, /\/lacak\//);
 
   // Budi ketik "cek status" langsung -> ambil pesanan/keluhan terbarunya otomatis
   const byPhrase = await bot.handle({ conversationId, phone: '628111', raw: 'cek status pesanan' });
@@ -452,7 +452,7 @@ test('bot: cek status via opsi 4, kode referensi, "cek", dan proteksi kepemilika
   assert.match(cmpByRef.reply, new RegExp(myCmp.reference));
   assert.match(cmpByRef.reply, /Ditinjau/);
   assert.match(cmpByRef.reply, /Sedang diperiksa manajer/);
-  assert.match(cmpByRef.reply, /https:\/\/sambaljoelid\.com\/lacak\//);
+  assert.doesNotMatch(cmpByRef.reply, /\/lacak\//);
 
   // Pastikan otherOrder milik 628999 bisa dicek dari 628999 dengan opsi 4 -> cek
   await bot.handle({ conversationId: otherConvId, phone: '628999', raw: '4' });
@@ -460,20 +460,22 @@ test('bot: cek status via opsi 4, kode referensi, "cek", dan proteksi kepemilika
   assert.match(otherByCek.reply, new RegExp(otherOrder.reference));
 });
 
-test('bot: konfirmasi pesanan dan keluhan menyertakan tautan pelacakan real-time', async (t) => {
+test('bot: konfirmasi pesanan dan keluhan tidak menyertakan tautan pelacakan', async (t) => {
   const { bot, conversationId } = setup(t);
 
   await bot.handle({ conversationId, phone: '628111', raw: 'gdg 1' });
   await bot.handle({ conversationId, phone: '628111', raw: 'pusat' });
   await bot.handle({ conversationId, phone: '628111', raw: 'Andi' });
   const confirmed = await bot.handle({ conversationId, phone: '628111', raw: 'ya' });
-  assert.match(confirmed.reply, /https:\/\/sambaljoelid\.com\/lacak\/ORD-/);
+  assert.match(confirmed.reply, /ORD-/);
+  assert.doesNotMatch(confirmed.reply, /\/lacak\//);
 
   await bot.handle({ conversationId, phone: '628111', raw: '2' });
   await bot.handle({ conversationId, phone: '628111', raw: 'Sambalnya terlalu asin' });
   await bot.handle({ conversationId, phone: '628111', raw: 'Andi' });
   const cmpConfirmed = await bot.handle({ conversationId, phone: '628111', raw: 'ya' });
-  assert.match(cmpConfirmed.reply, /https:\/\/sambaljoelid\.com\/lacak\/CMP-/);
+  assert.match(cmpConfirmed.reply, /CMP-/);
+  assert.doesNotMatch(cmpConfirmed.reply, /\/lacak\//);
 });
 
 test('bot: intent cek_status dari LLM mengembalikan status pesanan terakhir', async (t) => {

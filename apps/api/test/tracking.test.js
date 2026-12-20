@@ -258,7 +258,7 @@ test('applyStatusUpdate: validates transitions, idempotency, history, and WA dis
   assert.equal(sentMessages[0].chatId, '9876543210@lid');
   assert.match(sentMessages[0].text, /ORD-20261201-WA0001/);
   assert.match(sentMessages[0].text, /Estimasi 15 menit/);
-  assert.match(sentMessages[0].text, /https:\/\/sambaljoelid\.com\/lacak\/ORD-20261201-WA0001\?t=/);
+  assert.doesNotMatch(sentMessages[0].text, /\/lacak\//);
 
   const convAfter = db.prepare('SELECT state FROM whatsapp_conversations WHERE id = ?').get(convId);
   assert.equal(convAfter.state, 'AI_ACTIVE');

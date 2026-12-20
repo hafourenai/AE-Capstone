@@ -464,6 +464,15 @@ export function openDatabase(filename) {
     }
   })();
 
+  // Remove legacy {lacak_section} placeholder from existing message_templates rows once.
+  const lacakCleaned = db.prepare("SELECT value FROM business_settings WHERE key = 'templates_lacak_removed_v1'").get();
+  if (!lacakCleaned) {
+    db.transaction(() => {
+      db.prepare("UPDATE message_templates SET content = REPLACE(content, '{lacak_section}', ''), updated_at = CURRENT_TIMESTAMP WHERE content LIKE '%{lacak_section}%'").run();
+      db.prepare("INSERT OR REPLACE INTO business_settings(key, value, updated_at) VALUES ('templates_lacak_removed_v1', '1', CURRENT_TIMESTAMP)").run();
+    })();
+  }
+
   return db;
 }
 
