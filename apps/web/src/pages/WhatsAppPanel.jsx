@@ -164,6 +164,7 @@ export default function WhatsAppPanel() {
   const [tplBusy, setTplBusy] = useState(false);
   const [tplNotice, setTplNotice] = useState('');
   const [orders, setOrders] = useState([]);
+  const [orderPeriod, setOrderPeriod] = useState('today'); // today | 7d | 30d | all
   const [showOrdersModal, setShowOrdersModal] = useState(false);
   const [orderBusyId, setOrderBusyId] = useState(null);
   const [orderNotice, setOrderNotice] = useState('');
@@ -211,13 +212,13 @@ export default function WhatsAppPanel() {
       .catch(() => {});
   }, []);
 
-  const loadOrders = useCallback(() => {
-    request('/panel/whatsapp/orders')
+  const loadOrders = useCallback((period = orderPeriod) => {
+    request(`/panel/whatsapp/orders?period=${encodeURIComponent(period)}`)
       .then((res) => {
         if (Array.isArray(res?.data)) setOrders(res.data);
       })
       .catch(() => {});
-  }, []);
+  }, [orderPeriod]);
 
   const loadConversations = useCallback(() => {
     request('/panel/whatsapp/conversations')
@@ -930,10 +931,32 @@ export default function WhatsAppPanel() {
                 <X size={18} />
               </button>
             </div>
+            <div className="wa-modal-tabs" role="tablist" aria-label="Filter periode pesanan">
+              {[
+                { key: 'today', label: 'Hari ini' },
+                { key: '7d', label: '7 hari' },
+                { key: '30d', label: '30 hari' },
+                { key: 'all', label: 'Semua' },
+              ].map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={orderPeriod === p.key}
+                  className={orderPeriod === p.key ? 'active' : ''}
+                  onClick={() => {
+                    setOrderPeriod(p.key);
+                    loadOrders(p.key);
+                  }}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
             <div className="wa-modal-body">
               {orderNotice && <div className="wa-info-hint" style={{ color: '#0f6b36', fontWeight: 600 }}>{orderNotice}</div>}
               {orders.length === 0 ? (
-                <p className="wa-info-hint">Belum ada pesanan masuk dari WhatsApp.</p>
+                <p className="wa-info-hint">Belum ada pesanan WhatsApp pada periode ini.</p>
               ) : (
                 orders.map((ord) => (
                   <div key={ord.id} className="wa-tpl-card">

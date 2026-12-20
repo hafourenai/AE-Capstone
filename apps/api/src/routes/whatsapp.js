@@ -389,13 +389,22 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
         .run(key, req.body.content);
       res.json({ key, content: req.body.content });
     });
-    panel.get('/orders', (_req, res) => {
+    panel.get('/orders', (req, res) => {
+      const period = String(req.query.period || 'all').toLowerCase();
+      const where = ["o.source = 'WHATSAPP'"];
+      if (period === 'today') {
+        where.push("date(datetime(o.created_at, '+7 hours')) = date(datetime('now', '+7 hours'))");
+      } else if (period === '7d') {
+        where.push("datetime(o.created_at) >= datetime('now', '-7 days')");
+      } else if (period === '30d') {
+        where.push("datetime(o.created_at) >= datetime('now', '-30 days')");
+      }
       const orderRows = db.prepare(`
         SELECT o.id, o.reference_number, o.customer_name, o.customer_phone, o.branch_id, b.name AS branch_name,
                o.notes, o.total_amount, o.status, o.source, o.whatsapp_conversation_id, o.created_at, o.updated_at
         FROM customer_orders o
         LEFT JOIN branches b ON b.id = o.branch_id
-        WHERE o.source = 'WHATSAPP'
+        WHERE ${where.join(' AND ')}
         ORDER BY o.created_at DESC, o.id DESC
         LIMIT 100
       `).all();
