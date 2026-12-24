@@ -126,6 +126,19 @@ export class TemplateStore {
         this.db.prepare(`DELETE FROM message_templates WHERE key NOT IN (${placeholders})`).run(...allowedKeys);
       }
       for (const [key, content] of entries) insert.run(key, content);
+
+      // Remove the retired opening-hours line from persisted greeting templates.
+      // Keep any other admin customization intact.
+      const getTemplate = this.db.prepare('SELECT content FROM message_templates WHERE key = ?');
+      const updateTemplate = this.db.prepare('UPDATE message_templates SET content = ? WHERE key = ?');
+      for (const key of ['menu_utama', 'sapaan']) {
+        const current = getTemplate.get(key)?.content;
+        if (typeof current !== 'string') continue;
+        const cleaned = current
+          .replace(/🕒\s*Jam Operasional:\s*\{jam_buka\}\r?\n?/i, '')
+          .replace(/\n{3,}/g, '\n\n');
+        if (cleaned !== current) updateTemplate.run(cleaned, key);
+      }
     });
     seed();
   }

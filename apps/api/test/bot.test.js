@@ -128,6 +128,13 @@ test('template admin tidak ditimpa saat startup dan missing key tidak punya fall
   db.prepare('UPDATE message_templates SET content = ? WHERE key = ?').run('Balasan khusus admin: {referensi}', 'sukses');
   new TemplateStore(db);
   assert.equal(templates.get('sukses'), 'Balasan khusus admin: {referensi}');
+  db.prepare('UPDATE message_templates SET content = ? WHERE key = ?').run(
+    'Halo Kak! 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami.',
+    'sapaan',
+  );
+  new TemplateStore(db);
+  assert.doesNotMatch(templates.get('sapaan'), /Jam Operasional|jam_buka/i);
+  assert.match(templates.get('sapaan'), /Silakan pilih layanan kami/);
   assert.equal(templates.get('key_tidak_ada'), '');
 });
 test('bot: fuzzy ambigu meminta pilihan, bukan menebak', async (t) => {
