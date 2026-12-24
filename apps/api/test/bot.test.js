@@ -333,17 +333,17 @@ test('bridge: validasi cabang tutup menghasilkan error BRANCH_CLOSED', (t) => {
   );
 });
 
-test('bot: sapaan misi min dijawab dengan menu utama dan informasi jam operasional', async (t) => {
+test('bot: sapaan misi min dijawab dengan menu utama tanpa jam operasional', async (t) => {
   const { bot, conversationId } = setup(t);
   const result = await bot.handle({ conversationId, phone: '628111', raw: 'misi min' });
 
   assert.equal(result.layer, 'rules');
   assert.equal(result.intent, 'menu_utama');
   assert.match(result.reply, /Sambal Joelid/);
-  assert.match(result.reply, /Jam Operasional:\s*Setiap hari 09\.00-21\.00/i);
+  assert.doesNotMatch(result.reply, /Jam Operasional|jam buka/i);
 });
 
-test('bot: reset sesi setelah jeda >= 2 jam otomatis mengirim sapaan + jam buka apapun pesan pelanggannya', async (t) => {
+test('bot: reset sesi setelah jeda >= 2 jam otomatis mengirim sapaan tanpa jam buka', async (t) => {
   const { bot, state, conversationId } = setup(t);
 
   // Mulai order
@@ -361,7 +361,7 @@ test('bot: reset sesi setelah jeda >= 2 jam otomatis mengirim sapaan + jam buka 
 
   assert.equal(resetResult.layer, 'rules');
   assert.equal(resetResult.intent, 'sapaan');
-  assert.match(resetResult.reply, /Jam Operasional:\s*Setiap hari 09\.00-21\.00/i);
+  assert.doesNotMatch(resetResult.reply, /Jam Operasional|jam buka/i);
   assert.match(resetResult.reply, /Selamat datang di Sambal Joelid/i);
   // Sesi telah direset
   assert.equal(state.get(conversationId).botState, 'MENU_UTAMA');
@@ -383,13 +383,13 @@ test('templates: formatMenuList mengelompokkan menu berdasarkan kategori dengan 
   assert.match(formatted, /Es Teh Manis — Rp5\.000/);
 });
 
-test('bot: opsi 1 - chat awal acak tanpa menu langsung dibalas sapaan + jam buka, tidak pernah bilang kurang paham', async (t) => {
+test('bot: opsi 1 - chat awal acak tanpa menu langsung dibalas sapaan, tidak pernah bilang kurang paham', async (t) => {
   const { bot, state, conversationId } = setup(t);
 
   // Chat awal berupa kata acak, bukan sapaan standar, bukan menu
   const result = await bot.handle({ conversationId, phone: '628111', raw: 'pagi kak min mau nanya dong ada orang kah' });
   assert.match(result.reply, /Selamat datang di Sambal Joelid/i);
-  assert.match(result.reply, /Jam Operasional:\s*Setiap hari 09\.00-21\.00/i);
+  assert.doesNotMatch(result.reply, /Jam Operasional|jam buka/i);
   assert.doesNotMatch(result.reply, /kurang paham/i);
   assert.equal(state.get(conversationId).botState, 'MENU_UTAMA');
   assert.equal(state.get(conversationId).failCount, 0);

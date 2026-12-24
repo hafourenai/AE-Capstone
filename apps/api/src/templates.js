@@ -60,9 +60,9 @@ export function formatMenuList(menus) {
 }
 
 export const DEFAULT_TEMPLATES = {
-  menu_utama: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n*4* — Cek Status Pesanan / Keluhan 📦\n\nBalas dengan angka *1*, *2*, *3*, atau *4*, atau langsung sebutkan pesanan Kakak ya! 😊',
+  menu_utama: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n*4* — Cek Status Pesanan / Keluhan 📦\n\nBalas dengan angka *1*, *2*, *3*, atau *4*, atau langsung sebutkan pesanan Kakak ya! 😊',
   pilihan_tidak_valid: 'Mohon maaf Kak, pilihan belum sesuai. 🙏\n\nSilakan balas:\n*1* — Untuk memesan makanan\n*2* — Untuk mengajukan keluhan\n*3* — Untuk berbicara dengan admin\n*4* — Untuk cek status pesanan / keluhan\n\nAtau langsung sebutkan menu yang ingin dipesan ya!',
-  sapaan: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n🕒 Jam Operasional: {jam_buka}\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n*4* — Cek Status Pesanan / Keluhan 📦\n\nBalas dengan angka *1*, *2*, *3*, atau *4*, atau langsung sebutkan pesanan Kakak ya! 😊',
+  sapaan: 'Halo Kak! Selamat datang di Sambal Joelid 🌶️\n\nSilakan pilih layanan kami:\n*1* — Memesan Makanan 🍽️\n*2* — Mengajukan Keluhan / Kendala 📝\n*3* — Berbicara dengan Admin / Staf 👤\n*4* — Cek Status Pesanan / Keluhan 📦\n\nBalas dengan angka *1*, *2*, *3*, atau *4*, atau langsung sebutkan pesanan Kakak ya! 😊',
   menu: '🌶️ Daftar menu Sambal Joelid:\n\n{daftar}\n\nSebutkan nama menu dan jumlahnya ya, Kak! 😊',
   item_dibatalkan: 'Siap, Kak. {item} aku batalkan.{sisa_section}',
   sisa_pesanan: ' Sisa pesanan: {daftar}.',
