@@ -235,6 +235,27 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
     assert.equal(botTemplateDelete.status, 200);
     assert.equal((await botTemplateDelete.json()).data.some((item) => item.key === 'alamat_belum_diatur'), false);
 
+    const branchCreate = await fetch(`${base}/panel/whatsapp/branches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://sambal-joelid.vercel.app' },
+      body: JSON.stringify({ name: 'Cabang Panel Test', address: 'Jalan Test 1', is_open: true }),
+    });
+    assert.equal(branchCreate.status, 201);
+    const createdBranch = (await branchCreate.json()).data;
+    const branchUpdate = await fetch(`${base}/panel/whatsapp/branches/${createdBranch.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://sambal-joelid.vercel.app' },
+      body: JSON.stringify({ name: 'Cabang Panel Updated', is_open: false }),
+    });
+    assert.equal(branchUpdate.status, 200);
+    assert.equal((await branchUpdate.json()).data.is_open, 0);
+    const branchDelete = await fetch(`${base}/panel/whatsapp/branches/${createdBranch.id}`, {
+      method: 'DELETE',
+      headers: { Origin: 'https://sambal-joelid.vercel.app' },
+    });
+    assert.equal(branchDelete.status, 200);
+    assert.equal((await branchDelete.json()).deleted, true);
+
     const noteRes = await fetch(`${base}/panel/whatsapp/conversations/${convId}/notes`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Origin: 'https://sambal-joelid.vercel.app' },

@@ -379,6 +379,54 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
       if (!result.changes) return res.sendStatus(404);
       res.json({ data: getQuickReplies() });
     });
+    panel.get('/branches', (_req, res) => {
+      const data = db.prepare('SELECT id, name, address, is_open, active FROM branches ORDER BY active DESC, name ASC').all();
+      res.json({ data });
+    });
+    panel.post('/branches', validate(z.object({
+      name: z.string().trim().min(2).max(100),
+      address: z.string().trim().max(300).optional().default(''),
+      is_open: z.boolean().optional().default(true),
+    })), (req, res) => {
+      let id = String(req.body.name).toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+      if (!id) id = `cabang-${Date.now()}`;
+      const baseId = id;
+      let suffix = 1;
+      while (db.prepare('SELECT 1 FROM branches WHERE id = ?').get(id)) id = `${baseId}-${suffix++}`;
+      db.prepare('INSERT INTO branches(id, name, address, is_open, active) VALUES (?, ?, ?, ?, 1)')
+        .run(id, req.body.name, req.body.address, req.body.is_open ? 1 : 0);
+      const data = db.prepare('SELECT id, name, address, is_open, active FROM branches WHERE id = ?').get(id);
+      res.status(201).json({ data });
+    });
+    panel.patch('/branches/:id', validate(z.object({
+      name: z.string().trim().min(2).max(100).optional(),
+      address: z.string().trim().max(300).optional(),
+      is_open: z.boolean().optional(),
+      active: z.boolean().optional(),
+    }).refine((value) => Object.keys(value).length > 0)), (req, res) => {
+      const current = db.prepare('SELECT id, name, address, is_open, active FROM branches WHERE id = ?').get(req.params.id);
+      if (!current) return res.sendStatus(404);
+      const updated = {
+        name: req.body.name ?? current.name,
+        address: req.body.address ?? current.address,
+        is_open: req.body.is_open === undefined ? current.is_open : Number(req.body.is_open),
+        active: req.body.active === undefined ? current.active : Number(req.body.active),
+      };
+      db.prepare('UPDATE branches SET name = ?, address = ?, is_open = ?, active = ? WHERE id = ?')
+        .run(updated.name, updated.address, updated.is_open, updated.active, req.params.id);
+      res.json({ data: { id: req.params.id, ...updated } });
+    });
+    panel.delete('/branches/:id', (req, res) => {
+      const branch = db.prepare('SELECT id FROM branches WHERE id = ?').get(req.params.id);
+      if (!branch) return res.sendStatus(404);
+      const hasHistory = db.prepare('SELECT 1 FROM customer_orders WHERE branch_id = ? UNION ALL SELECT 1 FROM customer_complaints WHERE branch_id = ? LIMIT 1').get(req.params.id, req.params.id);
+      if (hasHistory) {
+        db.prepare('UPDATE branches SET active = 0 WHERE id = ?').run(req.params.id);
+        return res.json({ ok: true, archived: true });
+      }
+      db.prepare('DELETE FROM branches WHERE id = ?').run(req.params.id);
+      res.json({ ok: true, deleted: true });
+    });
     panel.get('/bot-templates', (_req, res) => {
       const rows = db.prepare('SELECT key, content, updated_at FROM message_templates ORDER BY key ASC').all();
       res.json({ data: rows });

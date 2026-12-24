@@ -167,6 +167,10 @@ export default function WhatsAppPanel() {
   const [showTplModal, setShowTplModal] = useState(false);
   const [tplTab, setTplTab] = useState('quick'); // quick | bot
   const [botTemplates, setBotTemplates] = useState([]);
+  const [branches, setBranches] = useState([]);
+  const [newBranchName, setNewBranchName] = useState('');
+  const [newBranchAddress, setNewBranchAddress] = useState('');
+  const [newBranchOpen, setNewBranchOpen] = useState(true);
   const [newTplLabel, setNewTplLabel] = useState('');
   const [newTplContent, setNewTplContent] = useState('');
   const [tplBusy, setTplBusy] = useState(false);
@@ -221,6 +225,14 @@ export default function WhatsAppPanel() {
         if (Array.isArray(res?.data)) setBotTemplates(res.data);
       })
       .catch(() => {});
+  }, []);
+
+  const loadBranches = useCallback(() => {
+    request('/panel/whatsapp/branches')
+      .then((res) => {
+        if (Array.isArray(res?.data)) setBranches(res.data);
+      })
+      .catch((err) => setTplNotice(err?.message || 'Gagal memuat daftar cabang.'));
   }, []);
 
   const loadOrders = useCallback((period = orderPeriod) => {
@@ -541,6 +553,61 @@ export default function WhatsAppPanel() {
       setTplNotice(`Template bot "${key}" dihapus.`);
     } catch (err) {
       setTplNotice(err?.message || 'Gagal menghapus template bot.');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
+  const createBranch = async (event) => {
+    event.preventDefault();
+    if (!newBranchName.trim() || tplBusy) return;
+    setTplBusy(true);
+    setTplNotice('');
+    try {
+      await request('/panel/whatsapp/branches', {
+        method: 'POST',
+        body: JSON.stringify({ name: newBranchName.trim(), address: newBranchAddress.trim(), is_open: newBranchOpen }),
+      });
+      setNewBranchName('');
+      setNewBranchAddress('');
+      setNewBranchOpen(true);
+      setTplNotice('Cabang berhasil ditambahkan.');
+      loadBranches();
+    } catch (err) {
+      setTplNotice(err?.message || 'Gagal menambahkan cabang.');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
+  const updateBranch = async (branch, changes) => {
+    if (tplBusy) return;
+    setTplBusy(true);
+    setTplNotice('');
+    try {
+      const res = await request(`/panel/whatsapp/branches/${encodeURIComponent(branch.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(changes),
+      });
+      if (res?.data) setBranches((prev) => prev.map((item) => (item.id === branch.id ? res.data : item)));
+      setTplNotice(`Cabang "${branch.name}" diperbarui.`);
+    } catch (err) {
+      setTplNotice(err?.message || 'Gagal memperbarui cabang.');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
+  const deleteBranch = async (branch) => {
+    if (tplBusy) return;
+    setTplBusy(true);
+    setTplNotice('');
+    try {
+      const res = await request(`/panel/whatsapp/branches/${encodeURIComponent(branch.id)}`, { method: 'DELETE' });
+      setTplNotice(res?.archived ? `Cabang "${branch.name}" diarsipkan karena memiliki riwayat.` : `Cabang "${branch.name}" dihapus.`);
+      loadBranches();
+    } catch (err) {
+      setTplNotice(err?.message || 'Gagal menghapus cabang.');
     } finally {
       setTplBusy(false);
     }
@@ -1148,6 +1215,9 @@ export default function WhatsAppPanel() {
               <button type="button" className={tplTab === 'bot' ? 'active' : ''} onClick={() => setTplTab('bot')}>
                 Template Bot Otomatis ({botTemplates.length})
               </button>
+              <button type="button" className={tplTab === 'branches' ? 'active' : ''} onClick={() => { setTplTab('branches'); loadBranches(); }}>
+                Kelola Cabang ({branches.filter((branch) => branch.active).length})
+              </button>
             </div>
             <div className="wa-modal-body">
               {tplNotice && <div className="wa-info-hint" style={{ color: '#0f6b36', fontWeight: 600 }}>{tplNotice}</div>}
@@ -1209,7 +1279,7 @@ export default function WhatsAppPanel() {
                     </div>
                   ))}
                 </>
-              ) : (
+              ) : tplTab === 'bot' ? (
                 botTemplates.map((bt) => (
                   <div key={bt.key} className="wa-tpl-card">
                     <div className="wa-tpl-card-head">
@@ -1233,6 +1303,45 @@ export default function WhatsAppPanel() {
                     </div>
                   </div>
                 ))
+              ) : (
+                <>
+                  <form className="wa-tpl-card" onSubmit={createBranch}>
+                    <strong>Tambah cabang</strong>
+                    <input value={newBranchName} onChange={(event) => setNewBranchName(event.target.value)} placeholder="Nama cabang" maxLength={100} required />
+                    <input value={newBranchAddress} onChange={(event) => setNewBranchAddress(event.target.value)} placeholder="Alamat cabang (opsional)" maxLength={300} />
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                      <input type="checkbox" checked={newBranchOpen} onChange={(event) => setNewBranchOpen(event.target.checked)} />
+                      Cabang sedang buka
+                    </label>
+                    <div className="wa-tpl-card-actions">
+                      <button type="submit" className="wa-btn-primary" disabled={tplBusy || !newBranchName.trim()}>
+                        <Plus size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Tambah Cabang
+                      </button>
+                    </div>
+                  </form>
+                  {branches.map((branch) => (
+                    <div key={branch.id} className="wa-tpl-card">
+                      <div className="wa-tpl-card-head"><code>{branch.id}</code></div>
+                      <input aria-label={`Nama ${branch.name}`} value={branch.name} onChange={(event) => setBranches((prev) => prev.map((item) => item.id === branch.id ? { ...item, name: event.target.value } : item))} maxLength={100} />
+                      <input aria-label={`Alamat ${branch.name}`} value={branch.address || ''} onChange={(event) => setBranches((prev) => prev.map((item) => item.id === branch.id ? { ...item, address: event.target.value } : item))} placeholder="Alamat cabang" maxLength={300} />
+                      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <input type="checkbox" checked={Boolean(branch.is_open)} onChange={(event) => setBranches((prev) => prev.map((item) => item.id === branch.id ? { ...item, is_open: event.target.checked ? 1 : 0 } : item))} />
+                          Buka
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <input type="checkbox" checked={Boolean(branch.active)} onChange={(event) => setBranches((prev) => prev.map((item) => item.id === branch.id ? { ...item, active: event.target.checked ? 1 : 0 } : item))} />
+                          Aktif
+                        </label>
+                      </div>
+                      <div className="wa-tpl-card-actions">
+                        <button type="button" className="wa-btn-danger" disabled={tplBusy} onClick={() => deleteBranch(branch)}>Hapus</button>
+                        <button type="button" className="wa-btn-primary" disabled={tplBusy || !branch.name.trim()} onClick={() => updateBranch(branch, { name: branch.name.trim(), address: (branch.address || '').trim(), is_open: Boolean(branch.is_open), active: Boolean(branch.active) })}>Simpan</button>
+                      </div>
+                    </div>
+                  ))}
+                  {branches.length === 0 && <p className="wa-info-hint">Belum ada cabang.</p>}
+                </>
               )}
             </div>
           </div>
