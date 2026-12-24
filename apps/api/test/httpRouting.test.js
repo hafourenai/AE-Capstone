@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { io as ioClient } from 'socket.io-client';
+import Database from 'better-sqlite3';
 
 test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authentication', async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sambal-routing-'));
@@ -109,33 +110,22 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
     const response = await fetch(`${base}/admin/orders`, { headers: { Authorization: `Bearer ${token}` } });
     assert.equal(response.status, 200);
   });
-  await t.test('public orders preserve allowed statuses for COD, QRIS and transfer; QRIS payment can be confirmed', async () => {
-    const branch = await post('/admin/branches', JSON.stringify({ id: 'payment-test', name: 'Cabang Payment Test', is_open: true }), { Authorization: `Bearer ${token}` });
+  await t.test('public order creation uses the operational order flow without payment fields', async () => {
+    const branch = await post('/admin/branches', JSON.stringify({ id: 'order-test', name: 'Cabang Order Test', is_open: true }), { Authorization: `Bearer ${token}` });
     assert.equal(branch.status, 201, await branch.text());
-    const menu = await fetch(`${base}/admin/menus`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'payment-menu', name: 'Menu Payment', category: 'Test', price: 10000, stock: 20 }) });
+    const menu = await fetch(`${base}/admin/menus`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'order-menu', name: 'Menu Order', category: 'Test', price: 10000, stock: 20 }) });
     assert.equal(menu.status, 201, await menu.text());
-    const createOrder = async paymentMethod => post('/public/orders', JSON.stringify({ customerName: 'Test Customer', customerPhone: '6281234567890', branchId: 'payment-test', items: [{ menuId: 'payment-menu', quantity: 1 }], paymentMethod }));
-    const codResponse = await createOrder('COD');
-    assert.equal(codResponse.status, 201);
-    const cod = await codResponse.json();
-    assert.equal(cod.paymentStatus, 'COD_UNPAID');
-    assert.equal(cod.status, 'CONFIRMED');
-    assert.deepEqual(cod.items[0], { menuId: 'payment-menu', name: 'Menu Payment', menu_name_snapshot: 'Menu Payment', unitPrice: 10000, unit_price_snapshot: 10000, quantity: 1, subtotal: 10000 });
-    for (const paymentMethod of ['QRIS', 'TRANSFER']) {
-      const response = await createOrder(paymentMethod);
-      assert.equal(response.status, 201);
-      const order = await response.json();
-      assert.equal(order.paymentStatus, 'WAITING_PAYMENT');
-      assert.equal(order.status, 'NEW');
-      if (paymentMethod === 'QRIS') {
-        const confirmed = await post(`/admin/orders/${order.id}/confirm-payment`, '{}', { Authorization: `Bearer ${token}` });
-        assert.equal(confirmed.status, 200, await confirmed.text());
-        const detail = await fetch(`${base}/admin/orders/${order.id}`, { headers: { Authorization: `Bearer ${token}` } });
-        const saved = await detail.json();
-        assert.equal(saved.payment_status, 'PAID');
-        assert.equal(saved.status, 'PROCESSING');
-      }
-    }
+    const response = await post('/public/orders', JSON.stringify({ customerName: 'Test Customer', customerPhone: '6281234567890', branchId: 'order-test', items: [{ menuId: 'order-menu', quantity: 1 }], paymentMethod: 'QRIS' }));
+    assert.equal(response.status, 201);
+    const order = await response.json();
+    assert.equal(order.status, 'NEW');
+    assert.equal('paymentMethod' in order, false);
+    assert.equal('paymentStatus' in order, false);
+    assert.deepEqual(order.items[0], { menuId: 'order-menu', name: 'Menu Order', menu_name_snapshot: 'Menu Order', unitPrice: 10000, unit_price_snapshot: 10000, quantity: 1, subtotal: 10000 });
+    const detail = await fetch(`${base}/admin/orders/${order.id}`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(detail.status, 200);
+    assert.equal('payment_status' in await detail.json(), false);
+    assert.equal((await post(`/admin/orders/${order.id}/confirm-payment`, '{}', { Authorization: `Bearer ${token}` })).status, 404);
   });
   await t.test('business info saves optional contacts and exposes them publicly', async () => {
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
@@ -145,25 +135,10 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
     const info = await (await fetch(`${base}/public/info`)).json();
     for (const [key, value] of Object.entries(values)) assert.equal(info[key], value);
   });
-  await t.test('payment settings accept 400 KB QRIS payload and remain public; regular settings keep 32 KB limit', async () => {
-    const qrisImage = `data:image/png;base64,${Buffer.alloc(300_000, 0x61).toString('base64')}`;
-    const config = {
-      qrisImage,
-      qrisMerchant: 'Sambal Joelid Test',
-      adminWhatsapp: '6281234567890',
-      paymentInstructions: 'Transfer sesuai total pesanan.',
-      bankAccounts: [
-        { bankName: 'BCA', accountNumber: '1234567890', accountHolder: 'Sambal Joelid' },
-        { bankName: 'Mandiri', accountNumber: '9876543210', accountHolder: 'Sambal Joelid' },
-      ],
-    };
+  await t.test('legacy payment endpoints are removed while regular settings remain bounded', async () => {
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const saved = await fetch(`${base}/admin/settings/payment`, { method: 'PUT', headers, body: JSON.stringify(config) });
-    assert.equal(saved.status, 200, await saved.text());
-    const publicConfig = await fetch(`${base}/public/payment-config`);
-    assert.equal(publicConfig.status, 200);
-    assert.deepEqual(await publicConfig.json(), config);
-
+    assert.equal((await fetch(`${base}/admin/settings/payment`, { headers })).status, 404);
+    assert.equal((await fetch(`${base}/public/payment-config`)).status, 404);
     const oversized = JSON.stringify({ address: 'x'.repeat(41_000) });
     const rejected = await fetch(`${base}/admin/settings`, { method: 'PUT', headers, body: oversized });
     assert.equal(rejected.status, 413);
@@ -225,6 +200,24 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
     const list = await allowed.json();
     assert.ok(Array.isArray(list.data));
     assert.ok(list.data.length >= 1);
+    const testDb = new Database(path.join(directory, 'test.sqlite'));
+    const complaintConversationId = testDb.prepare("INSERT INTO whatsapp_conversations(phone, chat_id, customer_name) VALUES ('628123450000', '628123450000@c.us', 'Test Keluhan')").run().lastInsertRowid;
+    const complaintId = testDb.prepare("INSERT INTO customer_complaints(reference_number, customer_name, customer_phone, description, status, source, whatsapp_conversation_id) VALUES ('CMP-ROUTING', 'Test Keluhan', '628123450000', 'Makanan dingin', 'NEW', 'WHATSAPP', ?)").run(complaintConversationId).lastInsertRowid;
+    testDb.close();
+    const complaintListResponse = await fetch(`${base}/panel/whatsapp/complaints?period=all`, { headers: { Origin: 'https://sambal-joelid.vercel.app' } });
+    assert.equal(complaintListResponse.status, 200);
+    const complaintList = await complaintListResponse.json();
+    assert.equal(complaintList.data.length, 1);
+    assert.equal(complaintList.data[0].id, Number(complaintId));
+    const complaintUpdate = await fetch(`${base}/panel/whatsapp/complaints/${complaintList.data[0].id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://sambal-joelid.vercel.app' },
+      body: JSON.stringify({ status: 'IN_REVIEW', notifyCustomer: false }),
+    });
+    assert.equal(complaintUpdate.status, 200);
+    const updatedDb = new Database(path.join(directory, 'test.sqlite'));
+    assert.equal(updatedDb.prepare('SELECT status FROM customer_complaints WHERE id=?').get(complaintId).status, 'IN_REVIEW');
+    updatedDb.close();
     const convId = list.data[0].id;
     assert.equal(list.data[0].phone, undefined);
     assert.equal(list.data[0].phone_masked_label, 'Nomor disamarkan');

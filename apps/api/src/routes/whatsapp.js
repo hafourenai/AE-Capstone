@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { validate } from '../middleware/validate.js';
 import { applyStatusUpdate, maskCustomerPhone } from '../services/tracking.js';
-import { orderTransitions } from '../database.js';
+import { orderTransitions, complaintTransitions } from '../database.js';
+import { DEFAULT_TEMPLATES } from '../templates.js';
 
 export const WA_FAILED_MESSAGE_TEXT = 'Server WAHA tidak bisa dihubungi. Coba kirim lagi.';
 
@@ -384,7 +385,7 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
     });
     panel.put('/bot-templates/:key', validate(z.object({ content: z.string().trim().min(1).max(2000) })), (req, res) => {
       const key = String(req.params.key);
-      if (!/^[a-z0-9_]{2,40}$/.test(key)) return res.status(422).json({ error: 'INVALID_TEMPLATE_KEY' });
+      if (!Object.hasOwn(DEFAULT_TEMPLATES, key)) return res.status(404).json({ error: 'TEMPLATE_NOT_FOUND' });
       db.prepare('INSERT INTO message_templates(key, content, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET content=excluded.content, updated_at=CURRENT_TIMESTAMP')
         .run(key, req.body.content);
       res.json({ key, content: req.body.content });
@@ -453,6 +454,44 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
       } catch (error) {
         console.error('[Panel Order Status Error]', error);
         res.status(500).json({ error: 'STATUS_UPDATE_FAILED', message: 'Gagal memperbarui status pesanan.' });
+      }
+    });
+    panel.get('/complaints', (req, res) => {
+      const period = String(req.query.period || 'all').toLowerCase();
+      const where = ["c.source = 'WHATSAPP'"];
+      if (period === 'today') where.push("date(datetime(c.created_at, '+7 hours')) = date(datetime('now', '+7 hours'))");
+      else if (period === '7d') where.push("datetime(c.created_at) >= datetime('now', '-7 days')");
+      else if (period === '30d') where.push("datetime(c.created_at) >= datetime('now', '-30 days')");
+      const data = db.prepare(`
+        SELECT c.id, c.reference_number, c.customer_name, c.customer_phone, c.branch_id, b.name AS branch_name,
+               c.category, c.description, c.status, c.admin_notes, c.whatsapp_conversation_id, c.created_at
+        FROM customer_complaints c LEFT JOIN branches b ON b.id = c.branch_id
+        WHERE ${where.join(' AND ')} ORDER BY c.created_at DESC, c.id DESC LIMIT 100
+      `).all().map((item) => ({
+        ...item,
+        masked_phone: formatMaskedPhone(item.customer_phone),
+        allowedTransitions: complaintTransitions[item.status] || [],
+      }));
+      res.json({ data });
+    });
+    panel.patch('/complaints/:id/status', validate(z.object({
+      status: z.enum(['NEW', 'IN_REVIEW', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']),
+      note: z.string().trim().max(500).optional().nullable(),
+      notifyCustomer: z.boolean().optional().default(true),
+    })), async (req, res) => {
+      try {
+        const result = await applyStatusUpdate({
+          db, waha, io, trackNs, templates,
+          publicWebUrl: publicWebUrl || env.publicWebUrl,
+          kind: 'complaint', table: 'customer_complaints', transitions: complaintTransitions,
+          event: 'complaint:updated', id: req.params.id, status: req.body.status,
+          note: req.body.note, notifyCustomer: req.body.notifyCustomer,
+        });
+        if (!result.body) return res.sendStatus(result.httpStatus);
+        res.status(result.httpStatus).json(result.body);
+      } catch (error) {
+        console.error('[Panel Complaint Status Error]', error);
+        res.status(500).json({ error: 'STATUS_UPDATE_FAILED', message: 'Gagal memperbarui status keluhan.' });
       }
     });
     panel.get('/conversations', handleList({ includeRawPhone: false }));

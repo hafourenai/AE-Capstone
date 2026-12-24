@@ -100,7 +100,6 @@ export const DEFAULT_TEMPLATES = {
   status_pesanan_detail: '📦 *Status Pesanan {referensi}*\n\nStatus saat ini: *{status}*\nCabang: {cabang}\nTotal: {total}{catatan_section}',
   status_keluhan_detail: '🎧 *Status Keluhan {referensi}*\n\nStatus saat ini: *{status}*{catatan_section}',
   notif_web_order_baru: '✅ Halo Kak {nama}, pesanan Anda di *Sambal Joelid* sudah kami terima!\n\nNomor Pesanan: *{referensi}*\nCabang: {cabang}\nTotal: *{total}*\n\nKami akan mengabari jika ada pembaruan status pesanan. Terima kasih! 🌶️',
-  notif_pembayaran_terverifikasi: '✅ Halo Kak {nama}, pembayaran untuk pesanan *{referensi}* sebesar *{total}* telah kami konfirmasi VALID.\n\nPesanan Anda dari *{cabang}* sekarang segera kami proses!\n\nTerima kasih sudah mempercayai Sambal Joelid! 🌶️',
   notif_order_confirmed: '✅ Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sudah *Dikonfirmasi* oleh tim kami dan segera disiapkan.{catatan_section}',
   notif_order_processing: '🔥 Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sedang *Diproses / Dimasak* di dapur kami.{catatan_section}',
   notif_order_completed: '🎉 Halo Kak {nama}, pesanan *{referensi}* di *{cabang}* sudah *Selesai* dan siap! Terima kasih sudah memesan di Sambal Joelid.{catatan_section}',
@@ -118,9 +117,15 @@ export class TemplateStore {
   }
 
   seedMissing() {
+    const entries = Object.entries(DEFAULT_TEMPLATES);
+    const allowedKeys = entries.map(([key]) => key);
     const insert = this.db.prepare('INSERT OR IGNORE INTO message_templates(key, content) VALUES (?, ?)');
     const seed = this.db.transaction(() => {
-      for (const [key, content] of Object.entries(DEFAULT_TEMPLATES)) insert.run(key, content);
+      if (allowedKeys.length) {
+        const placeholders = allowedKeys.map(() => '?').join(',');
+        this.db.prepare(`DELETE FROM message_templates WHERE key NOT IN (${placeholders})`).run(...allowedKeys);
+      }
+      for (const [key, content] of entries) insert.run(key, content);
     });
     seed();
   }

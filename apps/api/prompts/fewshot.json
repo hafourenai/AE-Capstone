@@ -2,16 +2,16 @@
   {
     "pesan": "pesen ayam geprek 2 sama es teh 1",
     "kandidat": ["Ayam Geprek", "Es Teh Manis"],
-    "output": { "intent": "pesan", "items": [{ "menu": "Ayam Geprek", "qty": 2 }, { "menu": "Es Teh Manis", "qty": 1 }], "waktu": "", "keluhan": "" }
+    "output": { "intent": "pesan", "items": [{ "menu": "Ayam Geprek", "qty": 2 }, { "menu": "Es Teh Manis", "qty": 1 }], "waktu": "", "keluhan": "", "confidence": 0.98 }
   },
   {
     "pesan": "es teh manis 2 aja kak",
     "kandidat": ["Es Teh Manis", "Es Jeruk"],
-    "output": { "intent": "pesan", "items": [{ "menu": "Es Teh Manis", "qty": 2 }], "waktu": "", "keluhan": "" }
+    "output": { "intent": "pesan", "items": [{ "menu": "Es Teh Manis", "qty": 2 }], "waktu": "", "keluhan": "", "confidence": 0.98 }
   },
   {
     "pesan": "makanannya dingin banget dan sambal tumpah",
     "kandidat": [],
-    "output": { "intent": "keluhan", "items": [], "waktu": "", "keluhan": "makanannya dingin banget dan sambal tumpah" }
+    "output": { "intent": "keluhan", "items": [], "waktu": "", "keluhan": "makanannya dingin banget dan sambal tumpah", "confidence": 0.98 }
   }
 ]

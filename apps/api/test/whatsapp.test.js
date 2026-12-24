@@ -6,7 +6,6 @@ import test from 'node:test';
 import { openDatabase } from '../src/database.js';
 import { OrderComplaintBridge } from '../src/services/orderComplaintBridge.js';
 import { WAHAClient } from '../src/services/waha.js';
-import { detectIntentHint, normalizeAIOutput, selectRelevantMenus, parseAICompletion } from '../src/services/ai.js';
 import { normalizeCatalogCsv } from '../src/services/catalog.js';
 import { CartManager, resolveMenu, resolveBranch, parseBranchFromText, parseNameFromText } from '../src/services/cartManager.js';
 
@@ -400,23 +399,6 @@ test('Skenario 15: semua info sekaligus (nama, cabang, menu) diproses via applyA
   assert.equal(totalAmount, 2 * 4000 + 3 * 18000); // 8000 + 54000 = 62000
 });
 
-// ── Test lama yang masih relevan ─────────────────────────────────────────────
-
-test('AI completion discards truncated orders even when the partial content is valid JSON', () => {
-  const result = parseAICompletion({ choices: [{ finish_reason: 'length', message: {
-    content: JSON.stringify({ intent: 'ORDER', actions: [{ type: 'ADD_ITEM', menuHint: 'ayam', quantity: 2 }], replyText: '' }),
-  } }] });
-  assert.equal(result.intent, 'UNKNOWN');
-});
-
-test('malformed AI JSON asks for clarification without throwing', () => {
-  const result = parseAICompletion({ choices: [{ finish_reason: 'stop', message: {
-    content: '{broken json',
-  } }] });
-  assert.equal(result.intent, 'UNKNOWN');
-  assert.deepEqual(result.actions, []);
-});
-
 test('migration adds WhatsApp tables and WEB source defaults', (t) => {
   const db = temporaryDatabase(t);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name);
@@ -427,6 +409,22 @@ test('migration adds WhatsApp tables and WEB source defaults', (t) => {
 
   db.prepare("INSERT INTO customer_complaints(reference_number,customer_name,customer_phone,description,status) VALUES ('CMP-TEST','Test','628123456789','Keluhan pengujian','NEW')").run();
   assert.equal(db.prepare("SELECT source FROM customer_complaints WHERE reference_number='CMP-TEST'").get().source, 'WEB');
+});
+
+test('database migration removes legacy payment columns and index safely', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sambal-joelid-payment-migration-'));
+  const filename = path.join(directory, 'legacy.sqlite');
+  const legacy = openDatabase(filename);
+  legacy.exec("ALTER TABLE customer_orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'COD'");
+  legacy.exec("ALTER TABLE customer_orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'COD_UNPAID'");
+  legacy.exec('ALTER TABLE customer_orders ADD COLUMN paid_at TEXT');
+  legacy.exec('CREATE INDEX idx_orders_payment_status ON customer_orders(payment_status, created_at DESC)');
+  legacy.close();
+  const migrated = openDatabase(filename);
+  t.after(() => { migrated.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+  const columns = migrated.prepare('PRAGMA table_info(customer_orders)').all().map(row => row.name);
+  assert.equal(columns.some(name => ['payment_method', 'payment_status', 'paid_at'].includes(name)), false);
+  assert.equal(migrated.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_orders_payment_status'").get(), undefined);
 });
 
 test('WhatsApp order uses backend catalog prices and source', (t) => {
@@ -479,31 +477,12 @@ test('WAHA client preserves LID replies and removes device suffix', async (t) =>
   assert.equal(body.chatId, '123456@lid');
 });
 
-test('AI output receives a safe reply when small model omits replyText', () => {
-  const output = normalizeAIOutput({ intent: 'general_question' });
-  assert.ok(output.replyText.length > 0);
-});
-
-test('slang order text cannot be mistaken for a complaint', () => {
-  assert.equal(detectIntentHint('sy mau psen mknan'), 'ORDER');
-  assert.equal(detectIntentHint('mau pesen ayam'), 'ORDER');
-  assert.equal(detectIntentHint('menu'), 'MENU');
-});
-
 test('Google Sheets CSV fields are normalized including stock and aliases', () => {
   const rows = normalizeCatalogCsv(`kode,nama,harga,stok,aktif,deskripsi,alias\nayam-geprek,Ayam Geprek,18000,10,1,Enak,ayam|geprek`);
   assert.equal(rows[0].id, 'ayam-geprek');
   assert.equal(rows[0].price, 18000);
   assert.equal(rows[0].stock, 10);
   assert.ok(rows[0].aliases.includes('ayam'));
-});
-
-test('selectRelevantMenus limits 56 items to at most 10 and prioritizes matching keywords', () => {
-  const bigMenu = Array.from({ length: 56 }, (_, i) => ({ id: `m${i}`, name: `Menu ${i}`, active: 1, stock: 5, aliases: '[]' }));
-  bigMenu[3].name = 'Ayam Spesial';
-  const result = selectRelevantMenus('mau ayam spesial dong', [], bigMenu, 10);
-  assert.ok(result.length <= 10);
-  assert.ok(result.some(m => m.name === 'Ayam Spesial'));
 });
 
 test('validateAndCalculateOrder resolves menu by name or alias as fallback', (t) => {

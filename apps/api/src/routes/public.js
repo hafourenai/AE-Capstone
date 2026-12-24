@@ -15,13 +15,6 @@ export function createPublicRouter({ db, catalog }) {
     res.json(rows('SELECT id,name,address,is_open FROM branches WHERE active=1 ORDER BY name'));
   });
 
-  router.get('/public/payment-config', (_, res) => {
-    const settings = Object.fromEntries(rows('SELECT key, value FROM business_settings WHERE key LIKE \'payment_%\'').map(row => [row.key, row.value]));
-    let bankAccounts = [];
-    try { bankAccounts = JSON.parse(settings.payment_bank_accounts || '[]'); } catch { bankAccounts = []; }
-    res.json({ qrisImage: settings.payment_qris_image || '', qrisMerchant: settings.payment_qris_merchant || '', adminWhatsapp: settings.payment_admin_whatsapp || '', paymentInstructions: settings.payment_instructions || '', bankAccounts: Array.isArray(bankAccounts) ? bankAccounts : [] });
-  });
-
   router.get('/public/info', (_, res) => {
     const settings = Object.fromEntries(rows("SELECT key, value FROM business_settings WHERE key IN ('business_name','phone','address','opening_hours','instagram','email','website')").map(row => [row.key, row.value]));
     res.json(Object.fromEntries(['business_name','phone','address','opening_hours','instagram','email','website'].map(key => [key, settings[key] || ''])));

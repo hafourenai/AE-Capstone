@@ -1,18 +1,16 @@
-# Sambal Joelid — Customer Order & Complaint
+# Sambal Joelid — WhatsApp Operations
 
-Monorepo mandiri untuk customer web chat dan pengelolaan order/keluhan admin.
+Monorepo API dan workspace WhatsApp untuk operasional pesanan serta keluhan pelanggan. Frontend `apps/web` adalah panel WhatsApp standalone; aksesnya dipasang di domain panel terpisah dan API membatasi origin melalui `CORS_ORIGINS`.
 
 ## Jalankan lokal
 
-1. Salin `.env.example` menjadi `.env`, lalu isi `JWT_SECRET` dan password admin.
-2. `npm install`
-3. Terminal 1: `npm run dev:api`
-4. Terminal 2: `npm run dev:web`
-5. Buka `http://localhost:5173` untuk customer atau `http://localhost:5173/admin` untuk login admin.
+1. Salin `.env.example` menjadi `.env`, lalu isi `JWT_SECRET`, password admin, dan konfigurasi WAHA/Groq yang diperlukan.
+2. Jalankan `npm install`.
+3. Jalankan API dengan `npm run dev:api`.
+4. Jalankan panel dengan `npm run dev:web`.
+5. Buka `http://localhost:5173` untuk workspace WhatsApp.
 
-Pada build terbaru, akses customer berada di `/` dan dashboard admin berada di `/admin` atau hostname admin terpisah. Dashboard menyediakan ikhtisar, status integrasi, pengelolaan order/keluhan, state handoff, dan bubble chat WhatsApp realtime.
-
-API membuat SQLite di `CUSTOMER_MODULE_DB_PATH`, menjalankan schema migration aman, dan mengisi seed menu/cabang awal. Seed ini hanya fallback pengembangan. Menu production adalah tabel `menus` + `menu_aliases` di SQLite dan diedit dari tab **Pengaturan** dashboard; CSV hanya untuk import manual.
+API memakai SQLite di `CUSTOMER_MODULE_DB_PATH`, dengan migration schema dan tabel operasional pesanan, keluhan, percakapan WhatsApp, menu, cabang, serta template.
 
 ## Production
 
@@ -25,7 +23,7 @@ Spreadsheet CSV pada `MENU_CSV_URL` adalah sumber utama menu. SQLite menyimpan s
 
 ## Bot WhatsApp
 
-Pipeline pesan: **rules → fuzzy menu → LLM (ekstraksi JSON) → tanya balik/handoff**. LLM tidak pernah menulis balasan pelanggan dan tidak menerima seluruh daftar menu; prompt hanya berisi 3–5 kandidat hasil fuzzy.
+Pipeline pesan: **rules → fuzzy menu → Groq/LLM (klasifikasi intent + ekstraksi JSON) → tanya balik/handoff**. Model memahami bahasa informal/typo, mengembalikan confidence, dan hasil di bawah ambang 0,8 tidak diproses sebagai tindakan pasti. LLM tidak pernah menulis balasan pelanggan dan hanya menerima hingga 5 kandidat menu yang relevan.
 
 - Normalisasi tunggal `apps/api/src/normalize.js` dipakai untuk semua pencocokan. Data yang disimpan/ditampilkan tetap teks asli.
 - Webhook WAHA membalas `200` segera, lalu memproses lewat debounce 4 detik per nomor dan antrian global concurrency 1.
@@ -50,7 +48,7 @@ Deployment artifacts tersedia dalam `ops/`: systemd API, systemd timer backup, N
 
 ## Integrasi Panel WhatsApp & FS (`sambal-joelid.vercel.app`)
 
-Panel frontend (`apps/web`) kini berjalan langsung sebagai **Workspace WhatsApp standalone** tanpa sidebar dan tanpa form login password. Akses API panel (`/api/v1/panel/whatsapp/*`) diamankan dengan whitelist origin via `CORS_ORIGINS` (sertakan `https://sambal-joelid.vercel.app` dan domain panel WA).
+Panel frontend (`apps/web`) berjalan sebagai **Workspace WhatsApp standalone** tanpa sidebar dan tanpa form login password. Panel mencakup inbox percakapan, pesanan WhatsApp, keluhan WhatsApp, dan pengaturan template. Akses API panel (`/api/v1/panel/whatsapp/*`) diamankan dengan whitelist origin via `CORS_ORIGINS` (sertakan domain panel resmi).
 
 ### Endpoint Server-to-Server untuk Tim FS
 Untuk mengirim pesan / notifikasi WhatsApp dari backend Next.js/Vercel (`sambal-joelid.vercel.app`) ke server ini, gunakan header autentikasi:

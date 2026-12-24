@@ -26,12 +26,15 @@ export const SYSTEM_PROMPT = [
   'Intent yang tersedia:',
   ...INTENTS.map((intent) => `- ${intent}: ${INTENT_DESCRIPTIONS[intent]}`),
   'Aturan:',
-  '- Jika tidak yakin, gunakan intent "lainnya".',
+  '- Jika tidak yakin, gunakan intent "lainnya" dan confidence di bawah 0.8.',
+  '- Keluarkan confidence (0 sampai 1) untuk keyakinan klasifikasi dan ekstraksi; jika ragu jangan melewati 0.8.',
   '- Menu HANYA boleh dari daftar Kandidat. Jika tidak ada yang cocok, gunakan "TIDAK_ADA".',
   '- Jangan mengarang harga, total, stok, atau jam. Hanya ekstrak maksud dan item.',
   '- Ambil jumlah dari pesan. Jika tidak disebut, qty = 1.',
   '- Isi "waktu" hanya bila pelanggan menyebut waktu.',
   '- Isi "keluhan" hanya untuk intent keluhan.',
+  '- Pahami typo, singkatan, bahasa gaul, dan kalimat tidak baku sebelum menentukan intent/menu.',
+  '- Isi "confidence" sebagai angka 0 sampai 1 berdasarkan keyakinan bahwa intent dan ekstraksi benar; jangan menaikkan nilai jika ambigu.',
 ].join('\n');
 
 function buildUserContent(message, candidates, context = {}) {

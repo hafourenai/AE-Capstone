@@ -127,6 +127,14 @@ const ORDER_ACTION_LABELS = {
   CANCELLED: 'Batalkan',
 };
 
+const COMPLAINT_STATUS_LABELS = {
+  NEW: 'Baru',
+  IN_REVIEW: 'Ditinjau',
+  IN_PROGRESS: 'Ditangani',
+  RESOLVED: 'Selesai',
+  CLOSED: 'Ditutup',
+};
+
 function formatPreview(conv) {
   const text = String(conv?.last_message_content || '').trim();
   if (!text) return 'Belum ada pesan';
@@ -164,6 +172,9 @@ export default function WhatsAppPanel() {
   const [tplBusy, setTplBusy] = useState(false);
   const [tplNotice, setTplNotice] = useState('');
   const [orders, setOrders] = useState([]);
+  const [complaints, setComplaints] = useState([]);
+  const [complaintBusyId, setComplaintBusyId] = useState(null);
+  const [showComplaintsModal, setShowComplaintsModal] = useState(false);
   const [orderPeriod, setOrderPeriod] = useState('today'); // today | 7d | 30d | all
   const [showOrdersModal, setShowOrdersModal] = useState(false);
   const [orderBusyId, setOrderBusyId] = useState(null);
@@ -220,6 +231,14 @@ export default function WhatsAppPanel() {
       .catch(() => {});
   }, [orderPeriod]);
 
+  const loadComplaints = useCallback((period = orderPeriod) => {
+    request(`/panel/whatsapp/complaints?period=${encodeURIComponent(period)}`)
+      .then((res) => {
+        if (Array.isArray(res?.data)) setComplaints(res.data);
+      })
+      .catch(() => {});
+  }, [orderPeriod]);
+
   const loadConversations = useCallback(() => {
     request('/panel/whatsapp/conversations')
       .then((res) => {
@@ -255,15 +274,17 @@ export default function WhatsAppPanel() {
     loadTemplates();
     loadConversations();
     loadOrders();
+    loadComplaints();
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       loadHealth();
       loadConversations();
       loadOrders();
+      loadComplaints();
       if (selectedIdRef.current) loadConversationDetail(selectedIdRef.current);
     }, 5000);
     return () => clearInterval(interval);
-  }, [loadHealth, loadTemplates, loadConversations, loadOrders, loadConversationDetail]);
+  }, [loadHealth, loadTemplates, loadConversations, loadOrders, loadComplaints, loadConversationDetail]);
 
   const handleRealtime = useCallback((payload) => {
     loadConversations();
@@ -529,10 +550,29 @@ export default function WhatsAppPanel() {
     }
   };
 
+  const updateComplaintStatus = async (complaintId, nextStatus) => {
+    if (complaintBusyId) return;
+    setComplaintBusyId(complaintId);
+    setOrderNotice('');
+    try {
+      await request(`/panel/whatsapp/complaints/${complaintId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus, notifyCustomer: true }),
+      });
+      setOrderNotice(`Status keluhan diperbarui ke "${COMPLAINT_STATUS_LABELS[nextStatus] || nextStatus}".`);
+      loadComplaints();
+    } catch (err) {
+      setOrderNotice(err?.message || 'Gagal memperbarui status keluhan.');
+    } finally {
+      setComplaintBusyId(null);
+    }
+  };
+
   const openChatFromOrder = (convId) => {
     if (!convId) return;
     const found = conversations.find((c) => Number(c.id) === Number(convId));
     setShowOrdersModal(false);
+    setShowComplaintsModal(false);
     if (found) {
       selectConversation(found);
     } else {
@@ -567,6 +607,17 @@ export default function WhatsAppPanel() {
             <ShoppingBag size={14} />
             <span>Pesanan WA</span>
             {activeOrderCount > 0 && <em className="wa-hero-badge">{activeOrderCount}</em>}
+          </button>
+          <button
+            type="button"
+            className="wa-manage-tpl-btn"
+            onClick={() => { setOrderNotice(''); setShowComplaintsModal(true); loadComplaints(); }}
+          >
+            <MessageSquare size={14} />
+            <span>Keluhan WA</span>
+            {complaints.filter((item) => !['RESOLVED', 'CLOSED'].includes(item.status)).length > 0 && (
+              <em className="wa-hero-badge">{complaints.filter((item) => !['RESOLVED', 'CLOSED'].includes(item.status)).length}</em>
+            )}
           </button>
           <button type="button" className="wa-manage-tpl-btn" onClick={openTemplateModal}>
             <SlidersHorizontal size={14} />
@@ -1012,6 +1063,55 @@ export default function WhatsAppPanel() {
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showComplaintsModal && (
+        <div className="wa-modal-backdrop" role="dialog" aria-modal="true" aria-label="Keluhan Masuk dari WhatsApp">
+          <div className="wa-modal">
+            <div className="wa-modal-header">
+              <h2>Keluhan WhatsApp ({complaints.length})</h2>
+              <button type="button" className="wa-modal-close" onClick={() => setShowComplaintsModal(false)} aria-label="Tutup">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="wa-modal-body">
+              {orderNotice && <div className="wa-info-hint" style={{ color: '#0f6b36', fontWeight: 600 }}>{orderNotice}</div>}
+              {complaints.length === 0 ? (
+                <p className="wa-info-hint">Belum ada keluhan WhatsApp yang tercatat.</p>
+              ) : complaints.map((item) => (
+                <div key={item.id} className="wa-tpl-card">
+                  <div className="wa-tpl-card-head">
+                    <div>
+                      <code>{item.reference_number}</code>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 2 }}>
+                        {item.customer_name || 'Pelanggan'} · <span style={{ fontWeight: 400, color: '#5c665f' }}>{item.masked_phone}</span>
+                      </div>
+                    </div>
+                    <span className={`wa-order-badge status-${String(item.status || '').toLowerCase()}`}>
+                      {COMPLAINT_STATUS_LABELS[item.status] || item.status}
+                    </span>
+                  </div>
+                  <p style={{ margin: '8px 0', fontSize: 13, color: '#303a33', whiteSpace: 'pre-wrap' }}>{item.description}</p>
+                  {item.branch_name && <div style={{ fontSize: 12, color: '#5c665f' }}>Cabang: {item.branch_name}</div>}
+                  <div className="wa-tpl-card-actions" style={{ flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 8 }}>
+                    {item.whatsapp_conversation_id ? (
+                      <button type="button" className="wa-save-notes-btn" style={{ marginTop: 0, padding: '6px 12px', fontSize: 12 }} onClick={() => openChatFromOrder(item.whatsapp_conversation_id)}>
+                        Buka Chat
+                      </button>
+                    ) : <span />}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {(item.allowedTransitions || []).map((nextStatus) => (
+                        <button key={nextStatus} type="button" className={nextStatus === 'CLOSED' ? 'wa-btn-danger' : 'wa-btn-primary'} disabled={complaintBusyId === item.id} onClick={() => updateComplaintStatus(item.id, nextStatus)}>
+                          {COMPLAINT_STATUS_LABELS[nextStatus] || nextStatus}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

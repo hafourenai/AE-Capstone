@@ -52,6 +52,7 @@ test('llm: memanggil chat completions dan mengembalikan JSON tervalidasi', async
         intent: 'pesan',
         items: [{ menu: 'Nasi Gudeg', qty: 2 }],
         waktu: '',
+        confidence: 0.98,
       })));
     }
     jsonResponse(res, 404, {});
@@ -81,7 +82,7 @@ test('llm: fallback ke json_schema saat format pertama ditolak', async () => {
       const body = JSON.parse(await readBody(req));
       modes.push(body.response_format.type);
       if (body.response_format.type === 'json_object') return jsonResponse(res, 400, { error: 'unsupported' });
-      return jsonResponse(res, 200, chatPayload(JSON.stringify({ intent: 'tanya_menu', items: [], waktu: '' })));
+      return jsonResponse(res, 200, chatPayload(JSON.stringify({ intent: 'tanya_menu', items: [], waktu: '', confidence: 0.95 })));
     }
     jsonResponse(res, 404, {});
   });
@@ -100,7 +101,7 @@ test('llm: fallback terakhir ke /completion dengan json_schema', async () => {
   const mock = await startMock(async (req, res) => {
     if (req.url === '/v1/completion') {
       completionBody = JSON.parse(await readBody(req));
-      return jsonResponse(res, 200, { content: '{"intent":"tanya_jam","items":[],"waktu":""}', stop: true });
+      return jsonResponse(res, 200, { content: '{"intent":"tanya_jam","items":[],"waktu":"","confidence":0.95}', stop: true });
     }
     jsonResponse(res, 404, {});
   });
@@ -172,7 +173,7 @@ test('llm: health check', async () => {
 test('intents: buildSchema membatasi enum menu ke kandidat', () => {
   const schema = buildSchema(['Nasi Gudeg', 'Es Teh Manis', 'Nasi Gudeg']);
   assert.deepEqual(schema.properties.items.items.properties.menu.enum, ['Nasi Gudeg', 'Es Teh Manis', 'TIDAK_ADA']);
-  assert.deepEqual(schema.required, ['intent', 'items', 'waktu']);
+  assert.deepEqual(schema.required, ['intent', 'items', 'waktu', 'confidence']);
   assert.equal(buildSchema([]).properties.items.items.properties.menu.enum.length, 1);
 });
 
@@ -180,19 +181,26 @@ test('intents: normalizeIntent dan validasi menolak menu di luar kandidat', () =
   assert.equal(normalizeIntent('Tanya Menu'), 'tanya_menu');
   assert.equal(normalizeIntent('ubah pesanan'), 'ubah_pesanan');
 
-  const invalid = validateLLMOutput({ intent: 'pesan', items: [{ menu: 'Bakso', qty: 1 }], waktu: '' }, ['Nasi Gudeg']);
+  const invalid = validateLLMOutput({ intent: 'pesan', items: [{ menu: 'Bakso', qty: 1 }], waktu: '', confidence: 0.95 }, ['Nasi Gudeg']);
   assert.equal(invalid.ok, true);
   assert.equal(invalid.needsClarification, true);
   assert.equal(invalid.invalidItems.length, 1);
 
-  const unknownIntent = validateLLMOutput({ intent: 'order', items: [], waktu: '' });
+  const unknownIntent = validateLLMOutput({ intent: 'order', items: [], waktu: '', confidence: 0.95 });
   assert.equal(unknownIntent.ok, false);
   assert.equal(unknownIntent.reason, 'INTENT_TIDAK_DIKENAL');
 });
 
 test('intents: pesan tanpa item valid memicu klarifikasi', () => {
-  const result = validateLLMOutput({ intent: 'pesan', items: [{ menu: 'TIDAK_ADA', qty: 1 }], waktu: '' }, ['Nasi Gudeg']);
+  const result = validateLLMOutput({ intent: 'pesan', items: [{ menu: 'TIDAK_ADA', qty: 1 }], waktu: '', confidence: 0.95 }, ['Nasi Gudeg']);
   assert.equal(result.ok, true);
   assert.equal(result.needsClarification, true);
   assert.equal(result.data.items.length, 0);
+});
+
+test('intents: confidence di bawah 0.8 tidak boleh memicu tindakan', () => {
+  const result = validateLLMOutput({ intent: 'keluhan', items: [], waktu: '', keluhan: 'makanan dingin', confidence: 0.79 });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.confidence, 0.79);
+  assert.equal(result.needsClarification, true);
 });

@@ -147,7 +147,7 @@ test('bot: LLM hanya diminta Item, backend tetap menghitung harga', async (t) =>
     extract: async () => ({
       ok: true,
       needsClarification: false,
-      data: { intent: 'pesan', items: [{ menu: 'Nasi Gudeg', qty: 3 }], waktu: '', keluhan: '' },
+      data: { intent: 'pesan', items: [{ menu: 'Nasi Gudeg', qty: 3 }], waktu: '', keluhan: '', confidence: 0.98 },
     }),
   };
   const { bot, conversationId } = setup(t, { llm });
@@ -165,7 +165,7 @@ test('bot: typo menu diteruskan ke Groq/LLM dengan kandidat katalog yang relevan
       return {
         ok: true,
         needsClarification: false,
-        data: { intent: 'pesan', items: [{ menu: 'Paket Mie Goreng', qty: 2 }], waktu: '', keluhan: '' },
+        data: { intent: 'pesan', items: [{ menu: 'Paket Mie Goreng', qty: 2 }], waktu: '', keluhan: '', confidence: 0.98 },
       };
     },
   };
@@ -278,7 +278,7 @@ test('bot: keluhan dikonfirmasi lalu disimpan sebagai complaint', async (t) => {
     extract: async () => ({
       ok: true,
       needsClarification: false,
-      data: { intent: 'keluhan', items: [], waktu: '', keluhan: 'nasinya dingin' },
+      data: { intent: 'keluhan', items: [], waktu: '', keluhan: 'nasinya dingin', confidence: 0.98 },
     }),
   };
   const { db, bot, conversationId } = setup(t, { llm });
@@ -290,6 +290,21 @@ test('bot: keluhan dikonfirmasi lalu disimpan sebagai complaint', async (t) => {
   const second = await bot.handle({ conversationId, phone: '628111', raw: 'ya' });
   assert.match(second.reply, /Keluhan Bapak\/Ibu sudah kami terima/);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM customer_complaints').get().count, 1);
+});
+
+test('bot: keluhan yang menyebut nama menu diklasifikasikan sebelum fuzzy order', async (t) => {
+  let called = false;
+  const llm = {
+    extract: async () => {
+      called = true;
+      return { ok: true, needsClarification: false, data: { intent: 'keluhan', items: [], waktu: '', keluhan: 'Nasi Gudeg dingin dan basi', confidence: 0.95 } };
+    },
+  };
+  const { bot, conversationId } = setup(t, { llm });
+  const result = await bot.handle({ conversationId, phone: '628111', raw: 'Nasi Gudeg dingin dan basi' });
+  assert.equal(called, true);
+  assert.equal(result.intent, 'keluhan');
+  assert.match(result.reply, /Nasi Gudeg dingin dan basi/);
 });
 
 test('bot: cabang tutup menginformasikan tutup dan menawarkan cabang yang buka', async (t) => {
@@ -485,7 +500,7 @@ test('bot: intent cek_status dari LLM mengembalikan status pesanan terakhir', as
       extract: async () => ({
         ok: true,
         needsClarification: false,
-        data: { intent: 'cek_status', items: [], keluhan: null },
+        data: { intent: 'cek_status', items: [], keluhan: null, confidence: 0.98 },
       }),
     },
   });

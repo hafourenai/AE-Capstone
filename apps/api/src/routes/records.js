@@ -23,7 +23,6 @@ const orderInput = z.object({
   branchId: z.string().min(1),
   notes: z.string().trim().max(500).optional(),
   items: z.array(z.object({ menuId: z.string().min(1), quantity: z.number().int().min(1).max(99) })).min(1).max(20),
-  paymentMethod: z.enum(['COD', 'QRIS', 'TRANSFER']).optional().default('COD'),
 });
 
 const complaintInput = z.object({
@@ -113,36 +112,24 @@ export function createRecordsRouter({ db, waha, io, trackNs, templates, publicWe
       const reference = ref('ORD');
       const trackingToken = generateTrackingToken();
       
-      // Tentukan payment_status dan order status berdasarkan payment_method
-      const paymentMethod = input.paymentMethod || 'COD';
-      let paymentStatus, orderStatus;
-      
-      if (paymentMethod === 'COD') {
-        paymentStatus = 'COD_UNPAID';
-        orderStatus = 'CONFIRMED'; // COD langsung confirmed
-      } else {
-        // QRIS atau TRANSFER harus menunggu verifikasi admin
-        paymentStatus = 'WAITING_PAYMENT';
-        orderStatus = 'NEW';
-      }
-      
+      const orderStatus = 'NEW';
       const result = db.prepare(
-        'INSERT INTO customer_orders(reference_number,customer_name,customer_phone,branch_id,notes,total_amount,status,source,tracking_token,payment_method,payment_status) VALUES (?,?,?,?,?,?,?,?,?,?,?)'
-      ).run(reference, input.customerName, input.customerPhone, input.branchId, input.notes || null, total, orderStatus, 'WEB', trackingToken, paymentMethod, paymentStatus);
+        'INSERT INTO customer_orders(reference_number,customer_name,customer_phone,branch_id,notes,total_amount,status,source,tracking_token) VALUES (?,?,?,?,?,?,?,?,?)'
+      ).run(reference, input.customerName, input.customerPhone, input.branchId, input.notes || null, total, orderStatus, 'WEB', trackingToken);
       const orderId = result.lastInsertRowid;
       const add = db.prepare('INSERT INTO customer_order_items(order_id,menu_id,menu_name_snapshot,unit_price_snapshot,quantity,subtotal) VALUES (?,?,?,?,?,?)');
       menus.forEach(i => add.run(orderId, i.menu.id, i.menu.name, i.menu.price, i.quantity, i.menu.price * i.quantity));
       db.prepare(`INSERT INTO order_status_history(order_id, status, note, actor, created_at) VALUES (?, ?, NULL, 'CUSTOMER', CURRENT_TIMESTAMP)`).run(orderId, orderStatus);
       const trackingUrl = buildTrackingUrl(publicWebUrl, reference, trackingToken);
       return {
-        order: { id: orderId, referenceNumber: reference, totalAmount: total, trackingToken, trackingUrl, paymentMethod, paymentStatus, status: orderStatus },
+        order: { id: orderId, referenceNumber: reference, totalAmount: total, trackingToken, trackingUrl, status: orderStatus },
         branchName: branch.name,
         itemsData: menus.map(i => ({ menuId: i.menu.id, name: i.menu.name, menu_name_snapshot: i.menu.name, unitPrice: i.menu.price, unit_price_snapshot: i.menu.price, quantity: i.quantity, subtotal: i.menu.price * i.quantity })),
       };
     });
     try {
       const { order, branchName, itemsData } = create(req.body);
-      io.to('admins').emit('order:new', { id: order.id, referenceNumber: order.referenceNumber, totalAmount: order.totalAmount, source: 'WEB', paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus });
+      io.to('admins').emit('order:new', { id: order.id, referenceNumber: order.referenceNumber, totalAmount: order.totalAmount, source: 'WEB' });
       res.status(201).json({ ...order, branchName, items: itemsData });
 
       const notifyText = templates.render('notif_web_order_baru', {
@@ -215,125 +202,6 @@ export function createRecordsRouter({ db, waha, io, trackNs, templates, publicWe
 
   router.patch('/admin/orders/:id/status', validate(orderStatusInput), (req, res) => {
     updateStatus('order', 'customer_orders', orderTransitions, 'order:updated', req, res, { db, waha, io, trackNs, templates, publicWebUrl });
-  });
-
-  // Endpoint khusus untuk konfirmasi pembayaran manual (QRIS/Transfer)
-  router.post('/admin/orders/:id/confirm-payment', (req, res) => {
-    const confirmPayment = db.transaction((orderId) => {
-      const order = db.prepare('SELECT id, reference_number, customer_name, customer_phone, branch_id, total_amount, status, payment_method, payment_status, tracking_token FROM customer_orders WHERE id=?').get(orderId);
-      if (!order) throw new Error('ORDER_NOT_FOUND');
-      if (order.payment_status !== 'WAITING_PAYMENT') {
-        throw new Error('PAYMENT_ALREADY_PROCESSED');
-      }
-      if (order.payment_method === 'COD') {
-        throw new Error('COD_NO_CONFIRMATION_NEEDED');
-      }
-      
-      // Update payment status menjadi PAID dan order status menjadi PROCESSING
-      db.prepare("UPDATE customer_orders SET payment_status='PAID', status='PROCESSING', paid_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=?").run(orderId);
-      db.prepare("INSERT INTO order_status_history(order_id, status, note, actor, created_at) VALUES (?, 'PROCESSING', 'Pembayaran telah diverifikasi dan valid', 'ADMIN', CURRENT_TIMESTAMP)").run(orderId);
-      
-      const branch = db.prepare('SELECT name FROM branches WHERE id=?').get(order.branch_id);
-      const trackingUrl = buildTrackingUrl(publicWebUrl, order.reference_number, order.tracking_token);
-      
-      return {
-        order,
-        branchName: branch?.name || '',
-        trackingUrl,
-      };
-    });
-    
-    try {
-      const { order, branchName, trackingUrl } = confirmPayment(req.params.id);
-      
-      // Emit real-time update ke admin dashboard
-      io.to('admins').emit('order:updated', { id: order.id, referenceNumber: order.reference_number, paymentStatus: 'PAID', status: 'PROCESSING' });
-      
-      const updatedOrderRow = db.prepare(`
-        SELECT o.*, b.name AS branch_name, b.address AS branch_address
-        FROM customer_orders o LEFT JOIN branches b ON b.id = o.branch_id WHERE o.id = ?
-      `).get(order.id);
-      trackNs.to(`track:${order.reference_number.toUpperCase()}`).emit('track:updated', buildPublicTrackingPayload(db, 'order', updatedOrderRow));
-      
-      // Kirim notifikasi WA ke pelanggan
-      const notifyText = templates.render('notif_pembayaran_terverifikasi', {
-        nama: order.customer_name,
-        referensi: order.reference_number,
-        cabang: branchName,
-        total: formatRupiah(order.total_amount).replace(/^Rp/, 'Rp '),
-        lacak_url: trackingUrl,
-        lacak_section: formatTrackLinkSection(trackingUrl, templates),
-      });
-      
-      dispatchWhatsAppNotification({
-        db,
-        waha,
-        io,
-        customerPhone: order.customer_phone,
-        customerName: order.customer_name,
-        text: notifyText,
-        timeoutMs: 5000,
-      }).catch((err) => console.error('[Payment Confirm WA Notify Error]', err.message));
-      
-      res.json({ success: true, message: 'Pembayaran berhasil dikonfirmasi' });
-    } catch (e) {
-      let message = 'Gagal mengkonfirmasi pembayaran';
-      let status = 500;
-      
-      if (e.message === 'ORDER_NOT_FOUND') {
-        message = 'Pesanan tidak ditemukan';
-        status = 404;
-      } else if (e.message === 'PAYMENT_ALREADY_PROCESSED') {
-        message = 'Pembayaran sudah diproses sebelumnya';
-        status = 409;
-      } else if (e.message === 'COD_NO_CONFIRMATION_NEEDED') {
-        message = 'Pesanan COD tidak memerlukan konfirmasi pembayaran';
-        status = 400;
-      }
-      
-      res.status(status).json({ error: e.message, message });
-    }
-  });
-
-  // Endpoint untuk tolak/batalkan pembayaran
-  router.post('/admin/orders/:id/reject-payment', (req, res) => {
-    const rejectPayment = db.transaction((orderId) => {
-      const order = db.prepare('SELECT id, reference_number, payment_status FROM customer_orders WHERE id=?').get(orderId);
-      if (!order) throw new Error('ORDER_NOT_FOUND');
-      if (order.payment_status !== 'WAITING_PAYMENT') {
-        throw new Error('PAYMENT_NOT_PENDING');
-      }
-      
-      db.prepare("UPDATE customer_orders SET payment_status='REJECTED', status='CANCELLED', updated_at=CURRENT_TIMESTAMP WHERE id=?").run(orderId);
-      db.prepare("INSERT INTO order_status_history(order_id, status, note, actor, created_at) VALUES (?, 'CANCELLED', 'Bukti pembayaran tidak valid atau ditolak', 'ADMIN', CURRENT_TIMESTAMP)").run(orderId);
-      
-      return order;
-    });
-    
-    try {
-      const order = rejectPayment(req.params.id);
-      io.to('admins').emit('order:updated', { id: order.id, referenceNumber: order.reference_number, paymentStatus: 'REJECTED', status: 'CANCELLED' });
-      const updatedOrderRow = db.prepare(`
-        SELECT o.*, b.name AS branch_name, b.address AS branch_address
-        FROM customer_orders o LEFT JOIN branches b ON b.id = o.branch_id WHERE o.id = ?
-      `).get(order.id);
-      trackNs.to(`track:${order.reference_number.toUpperCase()}`).emit('track:updated', buildPublicTrackingPayload(db, 'order', updatedOrderRow));
-      
-      res.json({ success: true, message: 'Pembayaran ditolak' });
-    } catch (e) {
-      let message = 'Gagal menolak pembayaran';
-      let status = 500;
-      
-      if (e.message === 'ORDER_NOT_FOUND') {
-        message = 'Pesanan tidak ditemukan';
-        status = 404;
-      } else if (e.message === 'PAYMENT_NOT_PENDING') {
-        message = 'Pembayaran tidak dalam status menunggu';
-        status = 400;
-      }
-      
-      res.status(status).json({ error: e.message, message });
-    }
   });
 
   router.get('/admin/complaints', listRoute('customer_complaints', db));

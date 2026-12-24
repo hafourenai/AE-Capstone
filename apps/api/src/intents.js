@@ -54,8 +54,9 @@ export function buildSchema(candidateNames = []) {
       },
       waktu: { type: 'string' },
       keluhan: { type: 'string' },
+      confidence: { type: 'number', minimum: 0, maximum: 1 },
     },
-    required: ['intent', 'items', 'waktu'],
+    required: ['intent', 'items', 'waktu', 'confidence'],
     additionalProperties: false,
   };
 }
@@ -98,12 +99,15 @@ export function validateLLMOutput(value, allowedMenus = null) {
 
   const waktu = typeof value.waktu === 'string' ? value.waktu.trim() : '';
   const keluhan = typeof value.keluhan === 'string' ? value.keluhan.trim() : '';
-  const needsClarification = invalidItems.length > 0
+  const confidence = Number(value.confidence);
+  const validConfidence = Number.isFinite(confidence) && confidence >= 0 && confidence <= 1 ? confidence : 0;
+  const needsClarification = validConfidence < 0.8
+    || invalidItems.length > 0
     || ((intent === 'pesan' || intent === 'ubah_pesanan') && validItems.length === 0);
 
   return {
     ok: true,
-    data: { intent, items: validItems, waktu, keluhan },
+    data: { intent, items: validItems, waktu, keluhan, confidence: validConfidence },
     needsClarification,
     invalidItems,
   };

@@ -69,19 +69,12 @@ export function openDatabase(filename) {
     db.exec('ALTER TABLE customer_orders ADD COLUMN status_note TEXT');
   }
   
-  // Migrasi payment fields untuk checkout e-commerce
-  if (!orderColumns.some(col => col.name === 'payment_method')) {
-    db.exec("ALTER TABLE customer_orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'COD' CHECK(payment_method IN ('COD','QRIS','TRANSFER'))");
+  // Hapus payment fields legacy tanpa mengubah data order lainnya.
+  db.exec('DROP INDEX IF EXISTS idx_orders_payment_status');
+  for (const column of ['payment_method', 'payment_status', 'paid_at']) {
+    if (orderColumns.some(col => col.name === column)) db.exec(`ALTER TABLE customer_orders DROP COLUMN ${column}`);
   }
-  if (!orderColumns.some(col => col.name === 'payment_status')) {
-    db.exec("ALTER TABLE customer_orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'COD_UNPAID' CHECK(payment_status IN ('WAITING_PAYMENT','PAID','COD_UNPAID','REJECTED'))");
-  }
-  if (!orderColumns.some(col => col.name === 'paid_at')) {
-    db.exec('ALTER TABLE customer_orders ADD COLUMN paid_at TEXT');
-  }
-  // Create index untuk payment_status setelah kolom ditambahkan
-  db.exec('CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON customer_orders(payment_status, created_at DESC)');
-  
+
   if (!complaintColumns.some(col => col.name === 'whatsapp_conversation_id')) {
     db.exec('ALTER TABLE customer_complaints ADD COLUMN whatsapp_conversation_id INTEGER REFERENCES whatsapp_conversations(id)');
   }
@@ -290,6 +283,7 @@ export function openDatabase(filename) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  db.prepare("DELETE FROM business_settings WHERE key LIKE 'payment_%'").run();
 
   const quickReplyCount = db.prepare('SELECT COUNT(*) AS count FROM wa_quick_replies').get().count;
   if (!quickReplyCount) {

@@ -12,6 +12,8 @@ import * as tracking from './bot/tracking.js';
 import * as understanding from './bot/understanding.js';
 import * as fallback from './bot/fallback.js';
 
+const COMPLAINT_SIGNAL = /\b(komplain|keluhan|kecewa|parah|basi|dingin|mentah|gosong|asin|hambar|bau|tumpah|salah|rusak|telat|lama|kurang|terlalu|tidak sesuai|gak sesuai|ga sesuai|nggak sesuai|gak enak|ga enak|nggak enak|kotor|pelayanan buruk)\b/i;
+
 export { extractReferenceCode } from './bot/tracking.js';
 
 /**
@@ -114,8 +116,13 @@ export class BotHandler {
       }
     }
 
-    // Menu matching precedes branch/name collection and learned/LLM fallback.
+    // Pesan bernada keluhan harus diklasifikasikan sebelum exact/fuzzy menu match,
+    // agar keluhan yang menyebut nama menu tidak berubah menjadi pesanan.
     const match = await this.matcher.search(norm);
+    if (session.botState === 'IDLE' && COMPLAINT_SIGNAL.test(raw)) {
+      return this.askLLM(session, raw, match.candidates, menus, branches, phone);
+    }
+    // Menu matching precedes branch/name collection and learned/LLM fallback.
     const matched = cart.applyMenuMatch(this, session, norm, match, menus, branches);
     if (matched) return matched;
 
