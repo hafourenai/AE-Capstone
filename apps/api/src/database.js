@@ -275,6 +275,11 @@ export function openDatabase(filename) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS deleted_message_templates (
+      key TEXT PRIMARY KEY,
+      deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS wa_quick_replies (
       id TEXT PRIMARY KEY,
       label TEXT NOT NULL,

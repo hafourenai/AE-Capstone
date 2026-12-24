@@ -137,6 +137,14 @@ test('template admin tidak ditimpa saat startup dan missing key tidak punya fall
   assert.match(templates.get('sapaan'), /Silakan pilih layanan kami/);
   assert.equal(templates.get('key_tidak_ada'), '');
 });
+test('templates: explicit admin deletions stay deleted after reseeding', (t) => {
+  const { db } = setup(t);
+  db.prepare('DELETE FROM message_templates WHERE key = ?').run('sapaan');
+  db.prepare('INSERT INTO deleted_message_templates(key) VALUES (?)').run('sapaan');
+  new TemplateStore(db);
+  assert.equal(db.prepare('SELECT key FROM message_templates WHERE key = ?').get('sapaan'), undefined);
+});
+
 test('bot: fuzzy ambigu meminta pilihan, bukan menebak', async (t) => {
   const { db, bot, conversationId } = setup(t, { menus: AMBIGUOUS_MENUS });
   const result = await bot.handle({ conversationId, phone: '628111', raw: 'es' });

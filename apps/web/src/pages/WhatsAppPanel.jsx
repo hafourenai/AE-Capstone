@@ -531,6 +531,21 @@ export default function WhatsAppPanel() {
     }
   };
 
+  const deleteBotTemplate = async (key) => {
+    if (tplBusy) return;
+    setTplBusy(true);
+    setTplNotice('');
+    try {
+      const res = await request(`/panel/whatsapp/bot-templates/${key}`, { method: 'DELETE' });
+      if (Array.isArray(res?.data)) setBotTemplates(res.data);
+      setTplNotice(`Template bot "${key}" dihapus.`);
+    } catch (err) {
+      setTplNotice(err?.message || 'Gagal menghapus template bot.');
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
   const updateOrderStatus = async (orderId, nextStatus) => {
     if (orderBusyId) return;
     setOrderBusyId(orderId);
@@ -1209,6 +1224,9 @@ export default function WhatsAppPanel() {
                       maxLength={2000}
                     />
                     <div className="wa-tpl-card-actions">
+                      <button type="button" className="wa-btn-danger" disabled={tplBusy} onClick={() => deleteBotTemplate(bt.key)}>
+                        Hapus
+                      </button>
                       <button type="button" className="wa-btn-primary" disabled={tplBusy} onClick={() => updateBotTemplate(bt.key, bt.content)}>
                         Simpan
                       </button>

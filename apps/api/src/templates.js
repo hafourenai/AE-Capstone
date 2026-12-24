@@ -125,7 +125,10 @@ export class TemplateStore {
         const placeholders = allowedKeys.map(() => '?').join(',');
         this.db.prepare(`DELETE FROM message_templates WHERE key NOT IN (${placeholders})`).run(...allowedKeys);
       }
-      for (const [key, content] of entries) insert.run(key, content);
+      for (const [key, content] of entries) {
+        const deleted = this.db.prepare('SELECT 1 FROM deleted_message_templates WHERE key = ?').get(key);
+        if (!deleted) insert.run(key, content);
+      }
 
       // Remove the retired opening-hours line from persisted greeting templates.
       // Keep any other admin customization intact.

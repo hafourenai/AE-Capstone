@@ -386,9 +386,20 @@ export function createWhatsAppRouter({ db, waha, io, waPanelNs = null, env, pane
     panel.put('/bot-templates/:key', validate(z.object({ content: z.string().trim().min(1).max(2000) })), (req, res) => {
       const key = String(req.params.key);
       if (!Object.hasOwn(DEFAULT_TEMPLATES, key)) return res.status(404).json({ error: 'TEMPLATE_NOT_FOUND' });
+      db.prepare('DELETE FROM deleted_message_templates WHERE key = ?').run(key);
       db.prepare('INSERT INTO message_templates(key, content, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET content=excluded.content, updated_at=CURRENT_TIMESTAMP')
         .run(key, req.body.content);
       res.json({ key, content: req.body.content });
+    });
+    panel.delete('/bot-templates/:key', (req, res) => {
+      const key = String(req.params.key);
+      if (!Object.hasOwn(DEFAULT_TEMPLATES, key)) return res.status(404).json({ error: 'TEMPLATE_NOT_FOUND' });
+      db.transaction(() => {
+        db.prepare('DELETE FROM message_templates WHERE key = ?').run(key);
+        db.prepare('INSERT INTO deleted_message_templates(key) VALUES (?) ON CONFLICT(key) DO UPDATE SET deleted_at=CURRENT_TIMESTAMP').run(key);
+      })();
+      const data = db.prepare('SELECT key, content, updated_at FROM message_templates ORDER BY key ASC').all();
+      res.json({ data });
     });
     panel.get('/orders', (req, res) => {
       const period = String(req.query.period || 'all').toLowerCase();

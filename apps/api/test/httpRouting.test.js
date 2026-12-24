@@ -228,6 +228,13 @@ test('HTTP routing keeps public endpoints and HMAC webhooks outside admin authen
     assert.equal(templatesRes.status, 200);
     assert.ok((await templatesRes.json()).data.length >= 3);
 
+    const botTemplateDelete = await fetch(`${base}/panel/whatsapp/bot-templates/alamat_belum_diatur`, {
+      method: 'DELETE',
+      headers: { Origin: 'https://sambal-joelid.vercel.app' },
+    });
+    assert.equal(botTemplateDelete.status, 200);
+    assert.equal((await botTemplateDelete.json()).data.some((item) => item.key === 'alamat_belum_diatur'), false);
+
     const noteRes = await fetch(`${base}/panel/whatsapp/conversations/${convId}/notes`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Origin: 'https://sambal-joelid.vercel.app' },
